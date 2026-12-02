@@ -1,0 +1,44 @@
+{
+  "language": "Language",
+  "login": {
+    "description": "Sign in to manage your registry",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "error": {
+      "required": "Username and password are required.",
+      "invalidCredentials": "Invalid username or password.",
+      "failed": "Could not sign in. Please try again."
+    }
+  },
+  "userMenu": {
+    "signedInAs": "Signed in as {{username}}",
+    "manageUsers": "Manage users",
+    "settings": "Settings",
+    "maintenance": "Maintenance",
+    "auditLog": "Audit log",
+    "signOut": "Sign out",
+    "roles": {
+      "admin": "Admin",
+      "write": "Write",
+      "view": "View"
+    },
+    "password": {
+      "title": "Change password",
+      "description": "Enter your current password and choose a new one with at least 8 characters.",
+      "current": "Current password",
+      "new": "New password",
+      "cancel": "Cancel",
+      "close": "Close",
+      "saving": "Saving…",
+      "updated": "Password updated.",
+      "error": {
+        "tooShort": "New password must be at least 8 characters.",
+        "currentRequired": "Current password is required.",
+        "currentIncorrect": "Current password is incorrect.",
+        "failed": "Could not change the password. Please try again."
+      }
+    }
+  }
+}

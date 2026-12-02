@@ -1,0 +1,57 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const storageKey = 'dockery.language';
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.resetModules();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+it('uses the saved language on startup ahead of the browser preference', async () => {
+  window.localStorage.setItem(storageKey, 'en');
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
+
+  await import('./i18n');
+
+  expect(document.documentElement.lang).toBe('en');
+});
+
+it('uses the first supported browser language when the saved value is unsupported', async () => {
+  window.localStorage.setItem(storageKey, 'fr');
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['fr-FR', 'zh-Hans-SG', 'en-US']);
+
+  await import('./i18n');
+
+  expect(document.documentElement.lang).toBe('zh-CN');
+  expect(window.localStorage.getItem(storageKey)).toBe('fr');
+});
+
+it('falls back to English when the browser languages are unsupported', async () => {
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['de-DE', 'ja']);
+  vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('de-DE');
+
+  await import('./i18n');
+
+  expect(document.documentElement.lang).toBe('en');
+  expect(window.localStorage.getItem(storageKey)).toBeNull();
+});
+
+it('still switches languages when localStorage is blocked', async () => {
+  vi.spyOn(window.Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new DOMException('Storage is blocked', 'SecurityError');
+  });
+  vi.spyOn(window.Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage is blocked', 'SecurityError');
+  });
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['zh-CN']);
+
+  const { changeLanguage } = await import('./i18n');
+
+  expect(document.documentElement.lang).toBe('zh-CN');
+  await changeLanguage('en');
+  expect(document.documentElement.lang).toBe('en');
+});

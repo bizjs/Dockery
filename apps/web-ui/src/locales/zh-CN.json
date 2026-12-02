@@ -1,0 +1,44 @@
+{
+  "language": "语言",
+  "login": {
+    "description": "登录以管理镜像仓库",
+    "username": "用户名",
+    "password": "密码",
+    "submit": "登录",
+    "submitting": "正在登录…",
+    "error": {
+      "required": "请输入用户名和密码。",
+      "invalidCredentials": "用户名或密码不正确。",
+      "failed": "登录失败，请重试。"
+    }
+  },
+  "userMenu": {
+    "signedInAs": "当前账号：{{username}}",
+    "manageUsers": "用户管理",
+    "settings": "设置",
+    "maintenance": "维护",
+    "auditLog": "审计日志",
+    "signOut": "退出登录",
+    "roles": {
+      "admin": "管理员",
+      "write": "读写",
+      "view": "只读"
+    },
+    "password": {
+      "title": "修改密码",
+      "description": "请输入当前密码，并设置至少 8 个字符的新密码。",
+      "current": "当前密码",
+      "new": "新密码",
+      "cancel": "取消",
+      "close": "关闭",
+      "saving": "正在保存…",
+      "updated": "密码已更新。",
+      "error": {
+        "tooShort": "新密码至少需要 8 个字符。",
+        "currentRequired": "请输入当前密码。",
+        "currentIncorrect": "当前密码不正确。",
+        "failed": "修改密码失败，请重试。"
+      }
+    }
+  }
+}
