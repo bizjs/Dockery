@@ -2,6 +2,14 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.10.1] - 2026-12-02
+
+### 新增
+
+- add relative URLs configuration for blob uploads
+- implement delete manifest functionality with immediate catalog refresh
+
+
 ## [0.10.0] - 2026-08-17
 
 ### 修复
