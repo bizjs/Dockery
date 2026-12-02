@@ -28,8 +28,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
   }
 
   const copyToClipboard = async (text: string, fieldName: string) => {
-    // biz-utils handles the HTTP-localhost fallback — plain
-    // navigator.clipboard is blocked outside secure contexts.
+    // biz-utils falls back to the legacy copy command outside secure contexts.
     try {
       await copyText(text);
       setCopiedField(fieldName);

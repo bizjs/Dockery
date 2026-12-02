@@ -116,15 +116,7 @@ export default function Catalog() {
     );
   };
 
-  const SortButton = ({
-    field,
-    label,
-    align = 'left',
-  }: {
-    field: SortField;
-    label: string;
-    align?: 'left' | 'right';
-  }) => (
+  const renderSortButton = (field: SortField, label: string, align: 'left' | 'right' = 'left') => (
     <Button
       variant="ghost"
       onClick={() => vm.toggleSort(field)}
@@ -190,17 +182,17 @@ export default function Catalog() {
             <TableHeader>
               <TableRow>
                 <TableHead className="px-4">
-                  <SortButton field="name" label="Image" />
+                  {renderSortButton('name', 'Image')}
                 </TableHead>
                 <TableHead className="w-40 px-4">Latest</TableHead>
                 <TableHead className="w-24 px-4 text-right">
-                  <SortButton field="tags" label="Tags" align="right" />
+                  {renderSortButton('tags', 'Tags', 'right')}
                 </TableHead>
                 <TableHead className="w-32 px-4 text-right">
-                  <SortButton field="size" label="Size" align="right" />
+                  {renderSortButton('size', 'Size', 'right')}
                 </TableHead>
                 <TableHead className="w-[200px] px-4">
-                  <SortButton field="updated" label="Updated" />
+                  {renderSortButton('updated', 'Updated')}
                 </TableHead>
                 <TableHead className="w-[260px] px-4">Architecture</TableHead>
               </TableRow>

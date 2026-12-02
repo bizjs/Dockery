@@ -12,7 +12,7 @@
 # ============ Stage 1: web-ui build ============
 # --platform=$BUILDPLATFORM: UI output is static/arch-neutral, so run once
 # on the runner's native arch instead of once per target platform.
-FROM --platform=$BUILDPLATFORM node:24-alpine AS ui-builder
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-builder
 # APP_VERSION is baked into the bundle (see apps/web-ui/vite.config.ts).
 # Required — the image must always ship with a concrete version string.
 # CI passes the git tag; local builds must supply --build-arg APP_VERSION=...
