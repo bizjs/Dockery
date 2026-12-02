@@ -3,6 +3,7 @@
  * Display error messages and recovery options
  */
 
+import { useTranslation } from 'react-i18next';
 import { AlertCircle, RefreshCw, Home } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,12 +17,13 @@ interface ErrorPageProps {
 }
 
 export function ErrorPage({
-  title = 'Something went wrong',
-  message = 'An unexpected error occurred',
+  title,
+  message,
   code,
   onRetry,
   onGoHome,
 }: ErrorPageProps) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center justify-center min-h-[400px] p-4">
       <Card className="max-w-md w-full">
@@ -29,25 +31,25 @@ export function ErrorPage({
           <div className="flex items-center gap-3">
             <AlertCircle className="h-8 w-8 text-destructive" />
             <div>
-              <CardTitle>{title}</CardTitle>
+              <CardTitle>{title ?? t('errorPage.title')}</CardTitle>
               {code && <CardDescription className="font-mono text-xs mt-1">{code}</CardDescription>}
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">{message}</p>
+          <p className="text-sm text-muted-foreground">{message ?? t('errorPage.message')}</p>
           
           <div className="flex gap-2">
             {onRetry && (
               <Button onClick={onRetry} variant="default" className="flex-1">
                 <RefreshCw className="h-4 w-4 mr-2" />
-                Retry
+                {t('common.retry')}
               </Button>
             )}
             {onGoHome && (
               <Button onClick={onGoHome} variant="outline" className="flex-1">
                 <Home className="h-4 w-4 mr-2" />
-                Go Home
+                {t('errorPage.home')}
               </Button>
             )}
           </div>

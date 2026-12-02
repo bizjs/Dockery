@@ -5,6 +5,7 @@
  * search, pagination) is a single HTTP call with fully-populated rows.
  */
 
+import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import {
   ArrowDown,
@@ -29,7 +30,7 @@ import { serializeCatalogParams, PAGE_SIZE_OPTIONS } from './url-state';
 import { SearchBar } from '@/components/common/SearchBar';
 import { formatBinarySize, formatDateTime } from '@/utils';
 import { compactArchLabel, formatPlatform } from '../TagList/platforms';
-import type { OverviewItem, OverviewPlatform } from '@/services/registry.service';
+import type { OverviewPlatform } from '@/services/registry.service';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -47,16 +48,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-function archLabel(item: OverviewItem): { label: string; title: string } {
-  const platforms = item.platforms ?? [];
-  if (platforms.length > 0) {
-    // compactArchLabel already filters platform.os === 'unknown' (BuildKit
-    // attestations), so we can pass the raw list through.
-    return compactArchLabel(platforms);
-  }
-  return { label: '-', title: '' };
-}
-
 function singlePlatformLabel(p: OverviewPlatform): string {
   return formatPlatform({
     os: p.os,
@@ -66,6 +57,7 @@ function singlePlatformLabel(p: OverviewPlatform): string {
 }
 
 export default function Catalog() {
+  const { t } = useTranslation();
   const vm = useViewModel(CatalogViewModel);
   const snapshot = vm.useSnapshot();
   const [, setSearchParams] = useSearchParams();
@@ -95,12 +87,12 @@ export default function Catalog() {
     try {
       await copyText(text);
       setCopiedRepo(repo);
-      toast.success(`Copied ${text}`);
+      toast.success(t('common.copied', { value: text }));
       setTimeout(() => {
         setCopiedRepo((c) => (c === repo ? null : c));
       }, 1500);
     } catch {
-      toast.error('Copy failed');
+      toast.error(t('common.copyFailed'));
     }
   };
 
@@ -137,11 +129,10 @@ export default function Catalog() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Images</h2>
+          <h2 className="text-2xl font-bold">{t('catalog.title')}</h2>
           {!initialLoading && (
             <p className="text-sm text-muted-foreground mt-1">
-              {snapshot.total}&nbsp;
-              {snapshot.total === 1 ? 'image' : 'images'} available
+              {t('catalog.count', { count: snapshot.total })}
             </p>
           )}
         </div>
@@ -151,8 +142,8 @@ export default function Catalog() {
             size="icon"
             onClick={() => vm.refresh()}
             disabled={snapshot.loading}
-            title="Refresh"
-            aria-label="Refresh"
+            title={t('common.refresh')}
+            aria-label={t('common.refresh')}
           >
             <RefreshCw className={`h-4 w-4 ${refetching ? 'animate-spin' : ''}`} />
           </Button>
@@ -160,7 +151,6 @@ export default function Catalog() {
             <SearchBar
               value={snapshot.searchQuery}
               onChange={vm.setSearchQuery}
-              placeholder="Search images..."
             />
           </div>
         </div>
@@ -168,7 +158,7 @@ export default function Catalog() {
 
       {snapshot.error && (
         <div className="text-center py-12">
-          <p className="text-destructive">Error: {snapshot.error}</p>
+          <p className="text-destructive">{t(snapshot.error)}</p>
         </div>
       )}
 
@@ -182,26 +172,26 @@ export default function Catalog() {
             <TableHeader>
               <TableRow>
                 <TableHead className="px-4">
-                  {renderSortButton('name', 'Image')}
+                  {renderSortButton('name', t('catalog.image'))}
                 </TableHead>
-                <TableHead className="w-40 px-4">Latest</TableHead>
+                <TableHead className="w-40 px-4">{t('catalog.latest')}</TableHead>
                 <TableHead className="w-24 px-4 text-right">
-                  {renderSortButton('tags', 'Tags', 'right')}
+                  {renderSortButton('tags', t('catalog.tags'), 'right')}
                 </TableHead>
                 <TableHead className="w-32 px-4 text-right">
-                  {renderSortButton('size', 'Size', 'right')}
+                  {renderSortButton('size', t('common.size'), 'right')}
                 </TableHead>
                 <TableHead className="w-[200px] px-4">
-                  {renderSortButton('updated', 'Updated')}
+                  {renderSortButton('updated', t('catalog.updated'))}
                 </TableHead>
-                <TableHead className="w-[260px] px-4">Architecture</TableHead>
+                <TableHead className="w-[260px] px-4">{t('common.architecture')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {initialLoading && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    Loading…
+                    {t('common.loading')}
                   </TableCell>
                 </TableRow>
               )}
@@ -209,15 +199,17 @@ export default function Catalog() {
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                     {snapshot.searchQuery
-                      ? 'No repositories found matching your search.'
-                      : 'No repositories available.'}
+                      ? t('catalog.noMatches')
+                      : t('catalog.empty')}
                   </TableCell>
                 </TableRow>
               )}
               {snapshot.items.map((r) => {
                   const arch =
                     r.platforms && r.platforms.length > 1
-                      ? archLabel(r as OverviewItem)
+                      ? compactArchLabel(r.platforms, (platform, count) =>
+                          t('common.morePlatforms', { platform, count }),
+                        )
                       : r.platforms && r.platforms.length === 1
                         ? {
                             label: singlePlatformLabel(r.platforms[0]),
@@ -255,8 +247,8 @@ export default function Catalog() {
                               type="button"
                               onClick={() => handleCopy(r.repo, r.latest_tag!)}
                               className="shrink-0 text-muted-foreground/60 hover:text-primary transition-colors"
-                              aria-label={`Copy ${r.repo}:${r.latest_tag}`}
-                              title={`Copy ${r.repo}:${r.latest_tag}`}
+                              aria-label={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
+                              title={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
                             >
                               {copied ? (
                                 <Check className="h-3.5 w-3.5 text-primary" />
@@ -299,21 +291,24 @@ export default function Catalog() {
           }`}
         >
           <div className="text-muted-foreground">
-            Showing{' '}
-            <span className="font-medium text-foreground">
-              {currentPage * snapshot.pageSize + 1}–
-              {Math.min((currentPage + 1) * snapshot.pageSize, snapshot.total)}
-            </span>{' '}
-            of <span className="font-medium text-foreground">{snapshot.total}</span>
+            <Trans
+              i18nKey="common.pagination.range"
+              values={{
+                from: currentPage * snapshot.pageSize + 1,
+                to: Math.min((currentPage + 1) * snapshot.pageSize, snapshot.total),
+                total: snapshot.total,
+              }}
+              components={{ strong: <span className="font-medium text-foreground" /> }}
+            />
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">Rows per page</span>
+              <span className="text-muted-foreground">{t('common.pagination.rowsPerPage')}</span>
               <Select
                 value={String(snapshot.pageSize)}
                 onValueChange={(v) => vm.setPageSize(Number(v))}
               >
-                <SelectTrigger className="h-8 w-20">
+                <SelectTrigger className="h-8 w-20" aria-label={t('common.pagination.rowsPerPage')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -332,7 +327,7 @@ export default function Catalog() {
                 className="h-8 w-8"
                 onClick={() => vm.setPage(0)}
                 disabled={currentPage === 0}
-                aria-label="First page"
+                aria-label={t('common.pagination.first')}
               >
                 <ChevronsLeft className="h-4 w-4" />
               </Button>
@@ -342,13 +337,16 @@ export default function Catalog() {
                 className="h-8 w-8"
                 onClick={() => vm.setPage(currentPage - 1)}
                 disabled={currentPage === 0}
-                aria-label="Previous page"
+                aria-label={t('common.pagination.previous')}
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
               <span className="px-2 text-muted-foreground">
-                Page <span className="font-medium text-foreground">{currentPage + 1}</span> /{' '}
-                {pageCount}
+                <Trans
+                  i18nKey="common.pagination.page"
+                  values={{ current: currentPage + 1, total: pageCount }}
+                  components={{ strong: <span className="font-medium text-foreground" /> }}
+                />
               </span>
               <Button
                 variant="ghost"
@@ -356,7 +354,7 @@ export default function Catalog() {
                 className="h-8 w-8"
                 onClick={() => vm.setPage(currentPage + 1)}
                 disabled={currentPage >= pageCount - 1}
-                aria-label="Next page"
+                aria-label={t('common.pagination.next')}
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
@@ -366,7 +364,7 @@ export default function Catalog() {
                 className="h-8 w-8"
                 onClick={() => vm.setPage(pageCount - 1)}
                 disabled={currentPage >= pageCount - 1}
-                aria-label="Last page"
+                aria-label={t('common.pagination.last')}
               >
                 <ChevronsRight className="h-4 w-4" />
               </Button>

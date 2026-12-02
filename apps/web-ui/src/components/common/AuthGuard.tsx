@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from 'react-i18next';
 import { type ReactNode, useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 
@@ -15,6 +16,7 @@ interface Props {
  * the children or redirects.
  */
 export function AuthGuard({ children, adminOnly }: Props) {
+  const { t } = useTranslation();
   // The singleton isn't created via useViewModel, so bizify's onMount
   // never fires for it — kick off the idempotent /me bootstrap here.
   useEffect(() => {
@@ -26,7 +28,7 @@ export function AuthGuard({ children, adminOnly }: Props) {
   if (!state.initialized) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
       </div>
     );
   }
@@ -39,9 +41,13 @@ export function AuthGuard({ children, adminOnly }: Props) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center space-y-2">
-          <p className="text-lg font-semibold">Access denied</p>
+          <p className="text-lg font-semibold">{t('authGuard.denied')}</p>
           <p className="text-sm text-muted-foreground">
-            Admin role required to view this page. Your current role is <code>{state.user.role}</code>.
+            <Trans
+              i18nKey="authGuard.adminOnly"
+              values={{ role: t(`userMenu.roles.${state.user.role}`) }}
+              components={{ role: <code /> }}
+            />
           </p>
         </div>
       </div>

@@ -3,6 +3,7 @@
  * Search input for filtering images/repositories
  */
 
+import { useTranslation } from 'react-i18next';
 import { Search, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -17,9 +18,10 @@ interface SearchBarProps {
 export function SearchBar({
   value,
   onChange,
-  placeholder = 'Search images...',
+  placeholder,
   className = '',
 }: SearchBarProps) {
+  const { t } = useTranslation();
   const handleClear = () => {
     onChange('')
   }
@@ -32,7 +34,7 @@ export function SearchBar({
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t('search.images')}
           className="pl-10 pr-10"
         />
         {value && (
@@ -40,6 +42,7 @@ export function SearchBar({
             variant="ghost"
             size="sm"
             onClick={handleClear}
+            aria-label={t('search.clear')}
             className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0"
           >
             <X className="h-4 w-4" />

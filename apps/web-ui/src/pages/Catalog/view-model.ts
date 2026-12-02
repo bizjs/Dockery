@@ -26,7 +26,7 @@ interface ViewState {
   page: number;
   pageSize: number;
   loading: boolean;
-  error: string | null;
+  error: 'catalog.loadError' | null;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -82,11 +82,11 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
         total: resp.total,
         loading: false,
       });
-    } catch (err) {
+    } catch {
       if (mySeq !== this.reqSeq) return;
       Object.assign(this.data, {
         loading: false,
-        error: err instanceof Error ? err.message : 'Failed to load repositories',
+        error: 'catalog.loadError',
       });
     }
   }

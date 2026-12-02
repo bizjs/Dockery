@@ -3,6 +3,7 @@
  * Application layout with header, main content area, and compact footer.
  */
 
+import { Trans, useTranslation } from 'react-i18next';
 import { Outlet, Link } from 'react-router-dom';
 import { Package, ExternalLink } from 'lucide-react';
 
@@ -19,6 +20,7 @@ interface MainLayoutProps {
  * Main Layout Component
  */
 export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col min-h-screen bg-background">
       {/* Header */}
@@ -52,15 +54,19 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
             <span className="font-mono">v{APP_VERSION}</span>
             <span className="text-footer-neutral-text">·</span>
             <span className="text-footer-neutral-text">
-              by{' '}
-              <a
-                href="https://github.com/hstarorg"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-footer-text transition-colors"
-              >
-                hstarorg
-              </a>
+              <Trans
+                i18nKey="footer.author"
+                components={{
+                  author: (
+                    <a
+                      href="https://github.com/hstarorg"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-footer-text transition-colors"
+                    />
+                  ),
+                }}
+              />
             </span>
           </div>
           <div className="flex items-center gap-4">
@@ -79,7 +85,7 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
               rel="noopener noreferrer"
               className="flex items-center gap-1 hover:text-footer-text transition-colors"
             >
-              <span>Docs</span>
+              <span>{t('footer.docs')}</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>

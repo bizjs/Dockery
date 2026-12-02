@@ -40,5 +40,66 @@
         "failed": "Could not change the password. Please try again."
       }
     }
+  },
+  "common": {
+    "actions": "Actions",
+    "architecture": "Architecture",
+    "back": "Back",
+    "cancel": "Cancel",
+    "close": "Close",
+    "copy": "Copy",
+    "copyValue": "Copy {{value}}",
+    "copied": "Copied {{value}}",
+    "copyFailed": "Copy failed.",
+    "created": "Created",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "digest": "Digest",
+    "loading": "Loading…",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "save": "Save",
+    "saving": "Saving…",
+    "size": "Size",
+    "morePlatforms_one": "{{platform}} +{{count}} more",
+    "morePlatforms_other": "{{platform}} +{{count}} more",
+    "pagination": {
+      "range": "Showing <strong>{{from}}–{{to}}</strong> of <strong>{{total}}</strong>",
+      "rowsPerPage": "Rows per page",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "page": "Page <strong>{{current}}</strong> / {{total}}"
+    }
+  },
+  "search": {
+    "images": "Search images…",
+    "clear": "Clear search"
+  },
+  "footer": {
+    "author": "by <author>hstarorg</author>",
+    "docs": "Docs"
+  },
+  "authGuard": {
+    "denied": "Access denied",
+    "adminOnly": "This page requires the Admin role. Your current role is <role>{{role}}</role>."
+  },
+  "errorPage": {
+    "title": "Something went wrong",
+    "message": "An unexpected error occurred.",
+    "home": "Go home"
+  },
+  "catalog": {
+    "title": "Images",
+    "count_one": "{{count}} image available",
+    "count_other": "{{count}} images available",
+    "image": "Image",
+    "latest": "Latest",
+    "tags": "Tags",
+    "updated": "Updated",
+    "noMatches": "No repositories found matching your search.",
+    "empty": "No repositories available.",
+    "loadError": "Could not load the image repositories."
   }
 }
