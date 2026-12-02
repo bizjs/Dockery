@@ -51,7 +51,7 @@ interface ViewState {
   image: string;
   tagList: ImageInfo[];
   loading: boolean;
-  error: string | null;
+  error: 'tags.error.load' | 'tags.error.remove' | null;
   sortField: SortField | null;
   sortDirection: SortDirection;
   selectedTag: ImageInfo | null;
@@ -122,9 +122,8 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         selectedTags: [],
         lastSelectedTag: null,
       });
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to fetch tags';
-      Object.assign(this.data, { error: errorMessage, loading: false });
+    } catch {
+      Object.assign(this.data, { error: 'tags.error.load', loading: false });
     }
   }
 
@@ -182,8 +181,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         tagToDelete: null,
       });
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to delete tag';
-      Object.assign(this.data, { error: errorMessage, deleting: false });
+      Object.assign(this.data, { error: 'tags.error.remove', deleting: false });
       throw err;
     }
   }

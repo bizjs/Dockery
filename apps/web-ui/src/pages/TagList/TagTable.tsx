@@ -3,6 +3,7 @@
  * Table displaying Docker image tags with details
  */
 
+import { useTranslation } from 'react-i18next';
 import type { ReactNode } from 'react'
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -34,6 +35,7 @@ export function TagTable({
   someOnPageSelected = false,
   onToggleSelectPage,
 }: TagTableProps) {
+  const { t } = useTranslation();
   const getSortIcon = (field: SortField) => {
     if (sortField !== field) {
       return <ArrowUpDown className="ml-2 h-4 w-4" />
@@ -55,31 +57,31 @@ export function TagTable({
                 <Checkbox
                   checked={allOnPageSelected ? true : someOnPageSelected ? 'indeterminate' : false}
                   onCheckedChange={() => onToggleSelectPage?.()}
-                  aria-label="Select all on this page"
+                  aria-label={t('tags.selectPage')}
                 />
               </TableHead>
             )}
             <TableHead className="px-4">
               <Button variant="ghost" onClick={() => onSort('tag')} className="-ml-3 h-8 px-3">
-                Tag
+                {t('tags.column')}
                 {getSortIcon('tag')}
               </Button>
             </TableHead>
             <TableHead className="px-4">
               <Button variant="ghost" onClick={() => onSort('size')} className="-ml-3 h-8 px-3">
-                Size
+                {t('common.size')}
                 {getSortIcon('size')}
               </Button>
             </TableHead>
             <TableHead className="px-4">
               <Button variant="ghost" onClick={() => onSort('created')} className="-ml-3 h-8 px-3">
-                Created
+                {t('common.created')}
                 {getSortIcon('created')}
               </Button>
             </TableHead>
-            <TableHead className="px-4">Digest</TableHead>
-            <TableHead className="w-[260px] px-4">Architecture</TableHead>
-            <TableHead className="px-4 text-right">Actions</TableHead>
+            <TableHead className="px-4">{t('common.digest')}</TableHead>
+            <TableHead className="w-[260px] px-4">{t('common.architecture')}</TableHead>
+            <TableHead className="px-4 text-right">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>{children}</TableBody>

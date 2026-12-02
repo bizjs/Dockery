@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useViewModel } from 'bizify';
@@ -32,6 +33,7 @@ import {
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 
 export default function TagList() {
+  const { t, i18n } = useTranslation();
   const { image } = useParams<{ image: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -74,7 +76,7 @@ export default function TagList() {
   if (!snapshot.image) {
     return (
       <div className="text-center py-12">
-        <p className="text-destructive">No image specified</p>
+        <p className="text-destructive">{t('tags.missingImage')}</p>
       </div>
     );
   }
@@ -85,13 +87,13 @@ export default function TagList() {
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={handleBack}>
           <ChevronLeft className="h-4 w-4 mr-1" />
-          Back
+          {t('common.back')}
         </Button>
         <div className="flex-1">
           <h2 className="text-2xl font-bold">{snapshot.image}</h2>
           {!snapshot.loading && (
             <p className="text-sm text-muted-foreground mt-1">
-              {snapshot.tagList.length} {snapshot.tagList.length === 1 ? 'tag' : 'tags'} available
+              {t('tags.count', { count: snapshot.tagList.length })}
             </p>
           )}
         </div>
@@ -100,21 +102,21 @@ export default function TagList() {
       {/* Loading state */}
       {snapshot.loading && (
         <div className="text-center py-12">
-          <p className="text-muted-foreground">Loading tags...</p>
+          <p className="text-muted-foreground">{t('tags.loading')}</p>
         </div>
       )}
 
       {/* Error state */}
       {snapshot.error && (
         <div className="text-center py-12">
-          <p className="text-destructive">Error: {snapshot.error}</p>
+          <p className="text-destructive">{t(snapshot.error)}</p>
         </div>
       )}
 
       {/* Empty state */}
       {!snapshot.loading && !snapshot.error && snapshot.tagList.length === 0 && (
         <div className="text-center py-12">
-          <p className="text-muted-foreground">No tags available for this image.</p>
+          <p className="text-muted-foreground">{t('tags.empty')}</p>
         </div>
       )}
 
@@ -122,8 +124,9 @@ export default function TagList() {
       {canDelete && snapshot.selectedTags.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
           <div className="text-sm">
-            <span className="font-semibold">{snapshot.selectedTags.length}</span>
-            <span className="text-muted-foreground"> selected</span>
+            <span className="text-muted-foreground">
+              <Trans i18nKey="tags.selected" values={{ count: snapshot.selectedTags.length }} />
+            </span>
             <Button
               variant="ghost"
               size="sm"
@@ -131,7 +134,7 @@ export default function TagList() {
               className="ml-2 h-7 px-2 text-xs"
             >
               <X className="h-3 w-3 mr-1" />
-              Clear
+              {t('tags.clearSelection')}
             </Button>
           </div>
           <Button
@@ -141,7 +144,7 @@ export default function TagList() {
             className="h-8"
           >
             <Trash2 className="h-4 w-4 mr-1" />
-            Delete {snapshot.selectedTags.length}
+            {t('tags.bulkDelete', { count: snapshot.selectedTags.length })}
           </Button>
         </div>
       )}
@@ -167,7 +170,7 @@ export default function TagList() {
                       onClick={(e) =>
                         vm.toggleTagSelection(tagInfo.tag, { shift: e.shiftKey })
                       }
-                      aria-label={`Select tag ${tagInfo.tag}`}
+                      aria-label={t('tags.select', { tag: tagInfo.tag })}
                     />
                   </td>
                 )}
@@ -184,7 +187,9 @@ export default function TagList() {
                 <td className="px-4 py-3 text-muted-foreground w-[260px]">
                   {tagInfo.platforms && tagInfo.platforms.length > 0 ? (
                     (() => {
-                      const { label, title } = compactArchLabel(tagInfo.platforms);
+                      const { label, title } = compactArchLabel(tagInfo.platforms, (platform, count) =>
+                        t('common.morePlatforms', { platform, count }),
+                      );
                       return <span title={title}>{label}</span>;
                     })()
                   ) : (
@@ -197,15 +202,15 @@ export default function TagList() {
                       onClick={() => vm.openDrawer(tagInfo)}
                       className="text-primary hover:underline text-sm font-medium"
                     >
-                      Detail
+                      {t('tags.details')}
                     </button>
                     {canDelete && (
                       <button
                         onClick={() => vm.openDeleteDialog(tagInfo)}
                         className="text-destructive hover:underline text-sm font-medium"
-                        title="Delete this tag"
+                        title={t('tags.deleteLabel')}
                       >
-                        Delete
+                        {t('common.delete')}
                       </button>
                     )}
                   </div>
@@ -217,21 +222,24 @@ export default function TagList() {
           {/* Pagination */}
           <div className="flex items-center justify-between gap-4 px-1 text-sm">
             <div className="text-muted-foreground">
-              Showing{' '}
-              <span className="font-medium text-foreground">
-                {snapshot.page * snapshot.pageSize + 1}–
-                {Math.min((snapshot.page + 1) * snapshot.pageSize, snapshot.tagList.length)}
-              </span>{' '}
-              of <span className="font-medium text-foreground">{snapshot.tagList.length}</span>
+              <Trans
+                i18nKey="common.pagination.range"
+                values={{
+                  from: snapshot.page * snapshot.pageSize + 1,
+                  to: Math.min((snapshot.page + 1) * snapshot.pageSize, snapshot.tagList.length),
+                  total: snapshot.tagList.length,
+                }}
+                components={{ strong: <span className="font-medium text-foreground" /> }}
+              />
             </div>
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-2">
-                <span className="text-muted-foreground">Rows per page</span>
+                <span className="text-muted-foreground">{t('common.pagination.rowsPerPage')}</span>
                 <Select
                   value={String(snapshot.pageSize)}
                   onValueChange={(v) => vm.setPageSize(Number(v))}
                 >
-                  <SelectTrigger className="h-8 w-20">
+                  <SelectTrigger className="h-8 w-20" aria-label={t('common.pagination.rowsPerPage')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -250,7 +258,7 @@ export default function TagList() {
                   className="h-8 w-8"
                   onClick={() => vm.setPage(0)}
                   disabled={snapshot.page === 0}
-                  aria-label="First page"
+                  aria-label={t('common.pagination.first')}
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </Button>
@@ -260,13 +268,16 @@ export default function TagList() {
                   className="h-8 w-8"
                   onClick={() => vm.setPage(snapshot.page - 1)}
                   disabled={snapshot.page === 0}
-                  aria-label="Previous page"
+                  aria-label={t('common.pagination.previous')}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <span className="px-2 text-muted-foreground">
-                  Page <span className="font-medium text-foreground">{snapshot.page + 1}</span> /{' '}
-                  {pageCount}
+                  <Trans
+                    i18nKey="common.pagination.page"
+                    values={{ current: snapshot.page + 1, total: pageCount }}
+                    components={{ strong: <span className="font-medium text-foreground" /> }}
+                  />
                 </span>
                 <Button
                   variant="ghost"
@@ -274,7 +285,7 @@ export default function TagList() {
                   className="h-8 w-8"
                   onClick={() => vm.setPage(snapshot.page + 1)}
                   disabled={snapshot.page >= pageCount - 1}
-                  aria-label="Next page"
+                  aria-label={t('common.pagination.next')}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
@@ -284,7 +295,7 @@ export default function TagList() {
                   className="h-8 w-8"
                   onClick={() => vm.setPage(pageCount - 1)}
                   disabled={snapshot.page >= pageCount - 1}
-                  aria-label="Last page"
+                  aria-label={t('common.pagination.last')}
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </Button>
@@ -306,32 +317,31 @@ export default function TagList() {
       <AlertDialog open={snapshot.deleteDialogOpen} onOpenChange={vm.closeDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Tag</AlertDialogTitle>
+            <AlertDialogTitle>{t('tags.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete tag{' '}
-              <span className="font-semibold text-foreground">{snapshot.tagToDelete?.tag}</span>{' '}
-              from <span className="font-semibold text-foreground">{snapshot.image}</span>?
-              <br />
-              <br />
-              This action cannot be undone. The tag will be permanently removed from the registry.
+              {t('tags.deleteDescription', {
+                tag: snapshot.tagToDelete?.tag,
+                image: snapshot.image,
+              })}
+              <span className="mt-2 block">{t('tags.deleteWarning')}</span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={snapshot.deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={snapshot.deleting}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               onClick={async (e) => {
                 e.preventDefault();
                 try {
                   await vm.deleteTag();
-                  toast.success('Tag deleted successfully!');
+                  toast.success(i18n.t('tags.deleted', { count: 1 }));
                 } catch {
-                  toast.error('Failed to delete tag. Please try again.');
+                  toast.error(i18n.t('tags.error.remove'));
                 }
               }}
               disabled={snapshot.deleting}
               className="bg-destructive hover:bg-destructive/90"
             >
-              {snapshot.deleting ? 'Deleting...' : 'Delete'}
+              {snapshot.deleting ? t('common.deleting') : t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -345,45 +355,35 @@ export default function TagList() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete {snapshot.selectedTags.length}{' '}
-              {snapshot.selectedTags.length === 1 ? 'tag' : 'tags'}?
+              {t('tags.bulkTitle', { count: snapshot.selectedTags.length })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {snapshot.bulkDeleting ? (
-                <>
-                  Deleting{' '}
-                  <span className="font-semibold text-foreground">
-                    {snapshot.bulkDeleteProgress}
-                  </span>{' '}
-                  of <span className="font-semibold text-foreground">
-                    {snapshot.selectedTags.length}
-                  </span>
-                  ...
-                </>
+                t('tags.bulkProgress', {
+                  current: snapshot.bulkDeleteProgress,
+                  total: snapshot.selectedTags.length,
+                })
               ) : snapshot.bulkDeleteFailed.length > 0 ? (
                 <>
                   <span className="text-destructive font-medium">
-                    {snapshot.bulkDeleteFailed.length} tag
-                    {snapshot.bulkDeleteFailed.length === 1 ? '' : 's'} failed to delete.
+                    {t('tags.bulkFailed', { count: snapshot.bulkDeleteFailed.length })}
                   </span>{' '}
-                  The failures remain selected — close this dialog and retry.
+                  {t('tags.bulkRetry')}
                 </>
               ) : (
                 <>
-                  This will permanently remove{' '}
-                  <span className="font-semibold text-foreground">
-                    {snapshot.selectedTags.length}
-                  </span>{' '}
-                  {snapshot.selectedTags.length === 1 ? 'tag' : 'tags'} from{' '}
-                  <span className="font-semibold text-foreground">{snapshot.image}</span>. This
-                  action cannot be undone.
+                  {t('tags.bulkDescription', {
+                    count: snapshot.selectedTags.length,
+                    image: snapshot.image,
+                  })}
+                  <span className="mt-2 block">{t('tags.deleteWarning')}</span>
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={snapshot.bulkDeleting}>
-              {snapshot.bulkDeleteFailed.length > 0 ? 'Close' : 'Cancel'}
+              {snapshot.bulkDeleteFailed.length > 0 ? t('common.close') : t('common.cancel')}
             </AlertDialogCancel>
             {snapshot.bulkDeleteFailed.length === 0 && (
               <AlertDialogAction
@@ -391,10 +391,10 @@ export default function TagList() {
                   e.preventDefault();
                   const { deleted, failed } = await vm.bulkDelete();
                   if (failed.length === 0) {
-                    toast.success(`Deleted ${deleted} ${deleted === 1 ? 'tag' : 'tags'}.`);
+                    toast.success(i18n.t('tags.deleted', { count: deleted }));
                   } else {
                     toast.error(
-                      `Deleted ${deleted}, ${failed.length} failed. See dialog for details.`,
+                      i18n.t('tags.bulkResult', { deleted, failed: failed.length }),
                     );
                   }
                 }}
@@ -402,8 +402,11 @@ export default function TagList() {
                 className="bg-destructive hover:bg-destructive/90"
               >
                 {snapshot.bulkDeleting
-                  ? `Deleting ${snapshot.bulkDeleteProgress}/${snapshot.selectedTags.length}...`
-                  : `Delete ${snapshot.selectedTags.length}`}
+                  ? t('tags.bulkProgress', {
+                      current: snapshot.bulkDeleteProgress,
+                      total: snapshot.selectedTags.length,
+                    })
+                  : t('tags.bulkDelete', { count: snapshot.selectedTags.length })}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>

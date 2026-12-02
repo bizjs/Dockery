@@ -47,7 +47,6 @@
     "back": "Back",
     "cancel": "Cancel",
     "close": "Close",
-    "copy": "Copy",
     "copyValue": "Copy {{value}}",
     "copied": "Copied {{value}}",
     "copyFailed": "Copy failed.",
@@ -71,7 +70,8 @@
       "next": "Next page",
       "last": "Last page",
       "page": "Page <strong>{{current}}</strong> / {{total}}"
-    }
+    },
+    "notifications": "Notifications"
   },
   "search": {
     "images": "Search images…",
@@ -98,8 +98,257 @@
     "latest": "Latest",
     "tags": "Tags",
     "updated": "Updated",
-    "noMatches": "No repositories found matching your search.",
-    "empty": "No repositories available.",
+    "noMatches": "No images match your search.",
+    "empty": "No images yet.",
     "loadError": "Could not load the image repositories."
+  },
+  "tags": {
+    "missingImage": "No image specified.",
+    "count_one": "{{count}} tag available",
+    "count_other": "{{count}} tags available",
+    "loading": "Loading tags…",
+    "empty": "No tags available for this image.",
+    "column": "Tag",
+    "details": "Details",
+    "selectPage": "Select all tags on this page",
+    "select": "Select tag {{tag}}",
+    "selected": "<strong>{{count}}</strong> selected",
+    "clearSelection": "Clear",
+    "deleteLabel": "Delete this tag",
+    "deleteTitle": "Delete tag?",
+    "deleteDescription": "The tag {{tag}} will be permanently removed from {{image}}.",
+    "deleteWarning": "This action cannot be undone.",
+    "bulkDelete": "Delete {{count}}",
+    "bulkTitle_one": "Delete {{count}} tag?",
+    "bulkTitle_other": "Delete {{count}} tags?",
+    "bulkDescription_one": "This will permanently remove {{count}} tag from {{image}}.",
+    "bulkDescription_other": "This will permanently remove {{count}} tags from {{image}}.",
+    "bulkProgress": "Deleting tags ({{current}} of {{total}})…",
+    "bulkFailed_one": "{{count}} tag could not be deleted.",
+    "bulkFailed_other": "{{count}} tags could not be deleted.",
+    "bulkRetry": "The failed tags are still selected. Close this dialog and retry.",
+    "bulkResult": "Deleted {{deleted}}. Failed to delete {{failed}}. See the dialog for details.",
+    "deleted_one": "Deleted {{count}} tag.",
+    "deleted_other": "Deleted {{count}} tags.",
+    "error": {
+      "load": "Could not load the tags for this image.",
+      "remove": "Could not delete the tag. Please try again."
+    }
+  },
+  "tagDetails": {
+    "title": "Tag details: {{reference}}",
+    "pullCommand": "Pull command",
+    "platforms": "Platforms ({{count}})",
+    "platformDigest": "{{platform}} digest",
+    "os": "Operating system",
+    "workingDir": "Working directory",
+    "ports": "Exposed ports",
+    "layers": "Layers",
+    "layerCount_one": "{{count}} layer",
+    "layerCount_other": "{{count}} layers",
+    "totalSize": "Total size (all platforms)",
+    "bytes_one": "{{count, number}} byte",
+    "bytes_other": "{{count, number}} bytes",
+    "command": "Command",
+    "environment": "Environment variables",
+    "labels": "Labels",
+    "history": "History",
+    "createdBy": "Created by",
+    "comment": "Comment",
+    "noDigest": "Unavailable",
+    "description": "Image configuration and pull command."
+  },
+  "settings": {
+    "description": "Manage persistent registry settings. Changes take effect immediately and are recorded in the audit log.",
+    "registry": "Registry",
+    "registryDescription": "Image push and tag behavior.",
+    "protection": "Tag overwrite protection",
+    "protectionDescription": "Prevent existing tags from pointing to a different manifest digest. Re-pushing the same digest and overwriting tags on the exception list are still allowed.",
+    "loadingPolicy": "Loading current policy…",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "enabledWithExceptions": "Existing tags are protected except for {{tags}}.",
+    "enabledWithoutExceptions": "Existing tags cannot point to another digest. No exceptions are configured.",
+    "disabledDescription": "Existing tags may be overwritten. This is the default behavior.",
+    "defaultVersion": "Using the default value · not saved yet · version 0",
+    "updated": "Updated on {{date}} by {{actor}} · version {{version}}",
+    "exceptions": "Overwrite exceptions",
+    "exceptionsHelp": "Separate exact tag names with commas. For example, add <code>latest</code> so it can still be updated. Leave the list empty to protect every existing tag. Enable protection to edit this list, and save edits before changing the switch.",
+    "saveExceptions": "Save exceptions",
+    "enableTitle": "Enable tag overwrite protection?",
+    "disableTitle": "Disable tag overwrite protection?",
+    "enableWithExceptions": "Existing tags will be protected except for exact names on the exception list.",
+    "enableWithoutExceptions": "All existing tags, including latest, will be protected from being moved to another digest.",
+    "disableDescription": "Anyone with push permission will be able to move existing tags to different image digests.",
+    "immediate": "The change applies immediately without restarting Dockery.",
+    "enable": "Enable protection",
+    "disable": "Disable protection",
+    "updateExceptionsTitle": "Update overwrite exceptions?",
+    "clearExceptionsTitle": "Remove all overwrite exceptions?",
+    "updateExceptionsDescription": "These tags can still be overwritten while protection is enabled: {{tags}}.",
+    "clearExceptionsDescription": "When protection is enabled, every existing tag, including latest, will be protected.",
+    "exactMatch": "Only exact tag names match. The change applies immediately.",
+    "toast": {
+      "enabled": "Tag overwrite protection enabled.",
+      "disabled": "Tag overwrite protection disabled.",
+      "exceptionsUpdated": "Overwrite exceptions updated.",
+      "exceptionsCleared": "All overwrite exceptions removed."
+    },
+    "error": {
+      "tooMany": "Enter at most 128 overwrite exceptions.",
+      "invalidTag": "Invalid tag name: {{tag}}",
+      "load": "Could not load registry settings.",
+      "conflict": "Another administrator changed the policy. Review the current settings and try again.",
+      "invalidPolicy": "The registry rejected the policy. Review the current settings and try again.",
+      "update": "Could not update the settings. The current server settings have been reloaded.",
+      "unknown": "Could not confirm the update or load the current server settings. Retry before making another change."
+    }
+  },
+  "maintenance": {
+    "description": "Manage the registry. These operations are recorded in the audit log.",
+    "gc": "Garbage collection",
+    "gcDescription": "Reclaim disk space by removing blobs that no manifest references. During garbage collection, the registry goes offline, the UI blocks image deletion, and Docker pushes and pulls fail. Small registries usually take seconds, while large ones can take minutes.",
+    "offline": "The registry will be offline during garbage collection.",
+    "command": "Runs <command>registry garbage-collect --delete-untagged</command> to remove untagged manifests and their orphaned blobs.",
+    "completed": "Completed in {{duration}}.",
+    "failed": "Failed after {{duration}}.",
+    "duration": {
+      "ms": "{{value, number}} ms",
+      "seconds": "{{value, number(minimumFractionDigits: 1; maximumFractionDigits: 1)}} s",
+      "minutes": "{{minutes}}m {{seconds}}s"
+    },
+    "running": "Running garbage collection…",
+    "run": "Run garbage collection",
+    "wait": "Keep this tab open to see the result. The server is stopping the registry, reclaiming space, and restarting it. The operation will continue if you leave.",
+    "confirmTitle": "Run garbage collection?",
+    "confirmDescription": "The registry will be stopped, cleaned up, and restarted. Docker pushes and pulls will fail until it finishes. Removed blobs cannot be recovered.",
+    "confirm": "Run GC",
+    "error": {
+      "busy": "Garbage collection is already in progress. Try again shortly.",
+      "failed": "Could not run garbage collection."
+    }
+  },
+  "audit": {
+    "description": "Authentication and administrative events, most recent first.",
+    "actor": "Actor",
+    "actorSearch": "Part of a username",
+    "action": "Action",
+    "anyAction": "Any action",
+    "since": "From",
+    "until": "To",
+    "apply": "Apply filters",
+    "clear": "Clear",
+    "timestamp": "Timestamp",
+    "target": "Target",
+    "clientIp": "Client IP",
+    "empty": "No matching entries.",
+    "entriesEmpty": "0 entries",
+    "scope": "Scope",
+    "loadError": "Could not load the audit log.",
+    "events": {
+      "token": {
+        "issued": "Token issued",
+        "denied": "Token denied"
+      },
+      "auth": {
+        "login": {
+          "success": "Sign-in succeeded",
+          "failure": "Sign-in failed"
+        }
+      },
+      "user": {
+        "created": "User created",
+        "role_changed": "User role changed",
+        "disabled": "User disabled",
+        "enabled": "User enabled",
+        "deleted": "User deleted",
+        "password_changed": "Password changed"
+      },
+      "permission": {
+        "granted": "Repository permission granted",
+        "updated": "Repository permission updated",
+        "revoked": "Repository permission revoked"
+      },
+      "image": {
+        "deleted": "Image deleted"
+      },
+      "gc": {
+        "started": "Garbage collection started",
+        "completed": "Garbage collection finished"
+      },
+      "key": {
+        "rotated": "Signing key rotated"
+      },
+      "registry": {
+        "cache": {
+          "resynced": "Registry cache resynced"
+        },
+        "reconcile": {
+          "added": "Repository added to the cache",
+          "removed": "Repository removed from the cache"
+        },
+        "policy": {
+          "updated": "Registry policy changed"
+        },
+        "tag": {
+          "overwrite_denied": "Tag overwrite blocked"
+        }
+      }
+    }
+  },
+  "users": {
+    "title": "Users",
+    "count": "{{count}} total. Each user's role determines what they can do.",
+    "new": "New user",
+    "role": "Role",
+    "status": "Status",
+    "empty": "No users.",
+    "you": "(you)",
+    "active": "Active",
+    "disabled": "Disabled",
+    "adminAccess": "Administrators have full access",
+    "managePermissions": "Manage repository permissions",
+    "cannotDeleteSelf": "You cannot delete your own account",
+    "deleteUser": "Delete user",
+    "deleteTitle": "Delete user?",
+    "deleteDescription": "This permanently removes {{username}} and all their repository permissions. The user will be signed out on their next request.",
+    "createTitle": "Create user",
+    "createDescription": "<strong>{{admin}}</strong> has full access. <strong>{{write}}</strong> can pull, push, and delete in permitted repositories. <strong>{{view}}</strong> can only pull.",
+    "creating": "Creating…",
+    "create": "Create",
+    "passwordHint": "At least 8 characters.",
+    "resetPassword": "Reset password",
+    "resetDescription": "Set a new password for {{username}}. The user will need to sign in again on their next request.",
+    "permissions": {
+      "title": "Repository permissions for {{username}}",
+      "description": "The {{role}} role defines what this user can do in matching repositories. With an empty list, the role applies to every repository. Add patterns to limit access.",
+      "addLabel": "Add patterns",
+      "help": "Separate patterns with spaces or commas. Examples: <code>*</code>, <code>alice/*</code>, <code>alice/app</code>.",
+      "adding": "Adding…",
+      "add": "Add",
+      "pattern": "Pattern",
+      "added": "Added",
+      "empty": "No patterns. The user's role applies to every repository.",
+      "revoke": "Remove pattern {{pattern}}"
+    },
+    "error": {
+      "load": "Could not load users.",
+      "create": "Could not create the user.",
+      "usernameConflict": "Could not create the user. Check whether the username is already in use.",
+      "shortPassword": "Password must be at least 8 characters.",
+      "delete": "Could not delete the user.",
+      "deleteAdmin": "You cannot delete the last administrator.",
+      "status": "Could not change the account status.",
+      "role": "Could not change the user's role.",
+      "demoteAdmin": "You cannot change the role of the last administrator.",
+      "password": "Could not reset the password.",
+      "permissionsLoad": "Could not load repository permissions.",
+      "permissionsAdd": "Could not add repository permissions.",
+      "permissionsUpdate": "Could not update the pattern.",
+      "permissionsConflict": "This pattern already exists for this user.",
+      "permissionsRevoke": "Could not remove the pattern.",
+      "patternsRequired": "Enter at least one pattern.",
+      "patternRequired": "Enter a pattern."
+    }
   }
 }

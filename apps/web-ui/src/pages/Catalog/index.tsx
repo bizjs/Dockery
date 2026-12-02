@@ -57,7 +57,7 @@ function singlePlatformLabel(p: OverviewPlatform): string {
 }
 
 export default function Catalog() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const vm = useViewModel(CatalogViewModel);
   const snapshot = vm.useSnapshot();
   const [, setSearchParams] = useSearchParams();
@@ -87,12 +87,12 @@ export default function Catalog() {
     try {
       await copyText(text);
       setCopiedRepo(repo);
-      toast.success(t('common.copied', { value: text }));
+      toast.success(i18n.t('common.copied', { value: text }));
       setTimeout(() => {
         setCopiedRepo((c) => (c === repo ? null : c));
       }, 1500);
     } catch {
-      toast.error(t('common.copyFailed'));
+      toast.error(i18n.t('common.copyFailed'));
     }
   };
 

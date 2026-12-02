@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from 'react-i18next';
 import type React from 'react';
 import { Trash2, Plus, Key, Shield, X } from 'lucide-react';
 
@@ -50,11 +51,8 @@ import {
 } from '@/components/ui/table';
 import type { UserRole } from '@/services/auth.service';
 
-function formatDate(ts: number) {
-  return new Date(ts * 1000).toLocaleString();
-}
-
 export default function UsersPage() {
+  const { t, i18n } = useTranslation();
   const vm = useViewModel(UsersViewModel);
   const s = vm.useSnapshot();
   const me = currentUserViewModel.useSnapshot().user;
@@ -83,20 +81,20 @@ export default function UsersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold">Users</h2>
+          <h2 className="text-2xl font-bold">{t('users.title')}</h2>
           <p className="text-sm text-muted-foreground mt-1">
-            {s.users.length} total. Role drives what actions a user may perform.
+            {t('users.count', { count: s.users.length })}
           </p>
         </div>
         <Button onClick={() => vm.openCreate()}>
           <Plus className="h-4 w-4 mr-2" />
-          New user
+          {t('users.new')}
         </Button>
       </div>
 
       {s.error && (
         <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {s.error}
+          {t(s.error)}
         </div>
       )}
 
@@ -105,25 +103,25 @@ export default function UsersPage() {
           <TableHeader>
             <TableRow>
               <TableHead className="w-16">ID</TableHead>
-              <TableHead>Username</TableHead>
-              <TableHead className="w-32">Role</TableHead>
-              <TableHead className="w-32">Status</TableHead>
-              <TableHead className="w-48">Created</TableHead>
-              <TableHead className="w-48 text-right">Actions</TableHead>
+              <TableHead>{t('login.username')}</TableHead>
+              <TableHead className="w-32">{t('users.role')}</TableHead>
+              <TableHead className="w-32">{t('users.status')}</TableHead>
+              <TableHead className="w-48">{t('common.created')}</TableHead>
+              <TableHead className="w-48 text-right">{t('common.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {s.loading && (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                  Loading…
+                  {t('common.loading')}
                 </TableCell>
               </TableRow>
             )}
             {!s.loading && s.users.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                  No users.
+                  {t('users.empty')}
                 </TableCell>
               </TableRow>
             )}
@@ -135,7 +133,7 @@ export default function UsersPage() {
                   <TableCell className="font-medium">
                     {u.username}
                     {isSelf && (
-                      <span className="ml-2 text-xs text-muted-foreground">(you)</span>
+                      <span className="ml-2 text-xs text-muted-foreground">{t('users.you')}</span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -144,13 +142,13 @@ export default function UsersPage() {
                       onValueChange={(v) => vm.setRole(u, v as UserRole)}
                       disabled={isSelf}
                     >
-                      <SelectTrigger className="h-8 w-28 text-xs font-mono">
+                      <SelectTrigger className="h-8 w-28 text-xs" aria-label={t('users.role')}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="admin">admin</SelectItem>
-                        <SelectItem value="write">write</SelectItem>
-                        <SelectItem value="view">view</SelectItem>
+                        <SelectItem value="admin">{t('userMenu.roles.admin')}</SelectItem>
+                        <SelectItem value="write">{t('userMenu.roles.write')}</SelectItem>
+                        <SelectItem value="view">{t('userMenu.roles.view')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </TableCell>
@@ -161,10 +159,12 @@ export default function UsersPage() {
                         onCheckedChange={() => vm.toggleDisabled(u)}
                         disabled={isSelf}
                       />
-                      <span>{u.disabled ? 'disabled' : 'active'}</span>
+                      <span>{t(u.disabled ? 'users.disabled' : 'users.active')}</span>
                     </label>
                   </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatDate(u.created_at)}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {new Date(u.created_at * 1000).toLocaleString(i18n.resolvedLanguage)}
+                  </TableCell>
                   <TableCell className="text-right">
                     <div className="inline-flex items-center gap-1">
                       <Button
@@ -172,7 +172,7 @@ export default function UsersPage() {
                         size="sm"
                         onClick={() => vm.openPermissions(u)}
                         disabled={u.role === 'admin'}
-                        title={u.role === 'admin' ? 'admin has full access' : 'Manage repo permissions'}
+                        title={t(u.role === 'admin' ? 'users.adminAccess' : 'users.managePermissions')}
                       >
                         <Shield className="h-4 w-4" />
                       </Button>
@@ -180,7 +180,7 @@ export default function UsersPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => vm.askResetPassword(u)}
-                        title="Reset password"
+                        title={t('users.resetPassword')}
                       >
                         <Key className="h-4 w-4" />
                       </Button>
@@ -189,7 +189,7 @@ export default function UsersPage() {
                         size="sm"
                         onClick={() => vm.askDelete(u)}
                         disabled={isSelf}
-                        title={isSelf ? 'Cannot delete yourself' : 'Delete user'}
+                        title={t(isSelf ? 'users.cannotDeleteSelf' : 'users.deleteUser')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -204,18 +204,24 @@ export default function UsersPage() {
 
       {/* Create dialog */}
       <Dialog open={s.createOpen} onOpenChange={(open) => (open ? vm.openCreate() : vm.closeCreate())}>
-        <DialogContent>
-          <form onSubmit={onCreateSubmit}>
+        <DialogContent closeLabel={t('common.close')}>
+          <form onSubmit={onCreateSubmit} noValidate>
             <DialogHeader>
-              <DialogTitle>Create user</DialogTitle>
+              <DialogTitle>{t('users.createTitle')}</DialogTitle>
               <DialogDescription>
-                Role determines capabilities. <strong>admin</strong> has full access; <strong>write</strong> can
-                pull/push/delete on granted repos; <strong>view</strong> can only pull.
+                <Trans
+                  i18nKey="users.createDescription"
+                  values={{
+                    admin: t('userMenu.roles.admin'),
+                    write: t('userMenu.roles.write'),
+                    view: t('userMenu.roles.view'),
+                  }}
+                />
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="new-username">Username</Label>
+                <Label htmlFor="new-username">{t('login.username')}</Label>
                 <Input
                   id="new-username"
                   value={s.createForm.username}
@@ -225,7 +231,7 @@ export default function UsersPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="new-password">Password</Label>
+                <Label htmlFor="new-password">{t('login.password')}</Label>
                 <Input
                   id="new-password"
                   type="password"
@@ -235,33 +241,33 @@ export default function UsersPage() {
                   minLength={8}
                   required
                 />
-                <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+                <p className="text-xs text-muted-foreground">{t('users.passwordHint')}</p>
               </div>
               <div className="space-y-2">
-                <Label>Role</Label>
+                <Label htmlFor="new-role">{t('users.role')}</Label>
                 <Select
                   value={s.createForm.role}
                   onValueChange={(v) => vm.setCreateField('role', v as typeof s.createForm.role)}
                   disabled={s.createSubmitting}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="new-role">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin">admin</SelectItem>
-                    <SelectItem value="write">write</SelectItem>
-                    <SelectItem value="view">view</SelectItem>
+                    <SelectItem value="admin">{t('userMenu.roles.admin')}</SelectItem>
+                    <SelectItem value="write">{t('userMenu.roles.write')}</SelectItem>
+                    <SelectItem value="view">{t('userMenu.roles.view')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {s.createError && <p className="text-sm text-destructive">{s.createError}</p>}
+              {s.createError && <p role="alert" className="text-sm text-destructive">{t(s.createError)}</p>}
             </div>
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => vm.closeCreate()} disabled={s.createSubmitting}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={s.createSubmitting}>
-                {s.createSubmitting ? 'Creating…' : 'Create'}
+                {s.createSubmitting ? t('users.creating') : t('users.create')}
               </Button>
             </DialogFooter>
           </form>
@@ -273,18 +279,17 @@ export default function UsersPage() {
         open={!!s.pwTarget}
         onOpenChange={(open) => !open && vm.cancelResetPassword()}
       >
-        <DialogContent>
-          <form onSubmit={onResetPwSubmit}>
+        <DialogContent closeLabel={t('common.close')}>
+          <form onSubmit={onResetPwSubmit} noValidate>
             <DialogHeader>
-              <DialogTitle>Reset password</DialogTitle>
+              <DialogTitle>{t('users.resetPassword')}</DialogTitle>
               <DialogDescription>
-                Set a new password for <strong>{s.pwTarget?.username}</strong>. The user will need
-                to sign in again on next request.
+                {t('users.resetDescription', { username: s.pwTarget?.username })}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="reset-new-password">New password</Label>
+                <Label htmlFor="reset-new-password">{t('userMenu.password.new')}</Label>
                 <Input
                   id="reset-new-password"
                   type="password"
@@ -294,9 +299,9 @@ export default function UsersPage() {
                   minLength={8}
                   required
                 />
-                <p className="text-xs text-muted-foreground">At least 8 characters.</p>
+                <p className="text-xs text-muted-foreground">{t('users.passwordHint')}</p>
               </div>
-              {s.pwError && <p className="text-sm text-destructive">{s.pwError}</p>}
+              {s.pwError && <p role="alert" className="text-sm text-destructive">{t(s.pwError)}</p>}
             </div>
             <DialogFooter>
               <Button
@@ -305,10 +310,10 @@ export default function UsersPage() {
                 onClick={() => vm.cancelResetPassword()}
                 disabled={s.pwSubmitting}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={s.pwSubmitting}>
-                {s.pwSubmitting ? 'Saving…' : 'Reset password'}
+                {s.pwSubmitting ? t('common.saving') : t('users.resetPassword')}
               </Button>
             </DialogFooter>
           </form>
@@ -317,29 +322,28 @@ export default function UsersPage() {
 
       {/* Permissions drawer (sheet) */}
       <Sheet open={!!s.permsTarget} onOpenChange={(open) => !open && vm.closePermissions()}>
-        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+        <SheetContent side="right" closeLabel={t('common.close')} className="w-full sm:max-w-lg overflow-y-auto">
           <SheetHeader>
             <SheetTitle>
-              Permissions — <span className="font-mono">{s.permsTarget?.username}</span>
+              {t('users.permissions.title', { username: s.permsTarget?.username })}
             </SheetTitle>
             <SheetDescription>
-              Repo patterns matched by this user. Role <strong>{s.permsTarget?.role}</strong>{' '}
-              determines allowed actions on matched repos. With no patterns,
-              the user is unrestricted and the role applies to every repo —
-              add patterns to limit access.
+              {s.permsTarget && t('users.permissions.description', {
+                role: t(`userMenu.roles.${s.permsTarget.role}`),
+              })}
             </SheetDescription>
           </SheetHeader>
 
           <div className="space-y-4 py-4">
             {s.permsError && (
               <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {s.permsError}
+                {t(s.permsError)}
               </div>
             )}
 
             {/* Add patterns */}
             <form onSubmit={onAddPatternsSubmit} className="space-y-2">
-              <Label htmlFor="perms-add">Add pattern(s)</Label>
+              <Label htmlFor="perms-add">{t('users.permissions.addLabel')}</Label>
               <Input
                 id="perms-add"
                 placeholder="alice/*  shared/app  team/api/*"
@@ -349,11 +353,10 @@ export default function UsersPage() {
               />
               <div className="flex items-center justify-between">
                 <p className="text-xs text-muted-foreground">
-                  Separate with spaces or commas. Supports <code>*</code>, <code>alice/*</code>,{' '}
-                  <code>alice/app</code>.
+                  <Trans i18nKey="users.permissions.help" components={{ code: <code /> }} />
                 </p>
                 <Button type="submit" size="sm" disabled={s.permsAddSubmitting}>
-                  {s.permsAddSubmitting ? 'Adding…' : 'Add'}
+                  {s.permsAddSubmitting ? t('users.permissions.adding') : t('users.permissions.add')}
                 </Button>
               </div>
             </form>
@@ -363,8 +366,8 @@ export default function UsersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Pattern</TableHead>
-                    <TableHead className="w-40">Added</TableHead>
+                    <TableHead>{t('users.permissions.pattern')}</TableHead>
+                    <TableHead className="w-40">{t('users.permissions.added')}</TableHead>
                     <TableHead className="w-20 text-right"></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -372,14 +375,14 @@ export default function UsersPage() {
                   {s.permsLoading && (
                     <TableRow>
                       <TableCell colSpan={3} className="text-center py-6 text-muted-foreground">
-                        Loading…
+                        {t('common.loading')}
                       </TableCell>
                     </TableRow>
                   )}
                   {!s.permsLoading && s.perms.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={3} className="text-center py-6 text-muted-foreground">
-                        No patterns. User is unrestricted — role applies to every repo.
+                        {t('users.permissions.empty')}
                       </TableCell>
                     </TableRow>
                   )}
@@ -393,19 +396,21 @@ export default function UsersPage() {
                             <form onSubmit={onEditPatternSubmit} className="flex items-center gap-1">
                               <Input
                                 value={s.permsEditText}
+                                aria-label={t('users.permissions.pattern')}
                                 onChange={(e) => vm.setPermsEditText(e.target.value)}
                                 className="h-8 font-mono text-xs"
                                 autoFocus
                                 disabled={busy}
                               />
                               <Button type="submit" size="sm" variant="outline" disabled={busy}>
-                                Save
+                                {t('common.save')}
                               </Button>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="ghost"
                                 onClick={() => vm.cancelEditPattern()}
+                                aria-label={t('common.cancel')}
                                 disabled={busy}
                               >
                                 <X className="h-4 w-4" />
@@ -422,7 +427,7 @@ export default function UsersPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {formatDate(p.created_at)}
+                          {new Date(p.created_at * 1000).toLocaleString(i18n.resolvedLanguage)}
                         </TableCell>
                         <TableCell className="text-right">
                           {!isEditing && (
@@ -430,6 +435,7 @@ export default function UsersPage() {
                               variant="ghost"
                               size="sm"
                               onClick={() => vm.revokePermission(p)}
+                              aria-label={t('users.permissions.revoke', { pattern: p.repo_pattern })}
                               disabled={busy}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -450,16 +456,15 @@ export default function UsersPage() {
       <AlertDialog open={!!s.deleteTarget} onOpenChange={(open) => !open && vm.cancelDelete()}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete user?</AlertDialogTitle>
+            <AlertDialogTitle>{t('users.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes <strong>{s.deleteTarget?.username}</strong> and all their repo
-              permissions. The user will be logged out on their next request.
+              {t('users.deleteDescription', { username: s.deleteTarget?.username })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={s.deleteSubmitting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={s.deleteSubmitting}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction onClick={() => vm.confirmDelete()} disabled={s.deleteSubmitting}>
-              {s.deleteSubmitting ? 'Deleting…' : 'Delete'}
+              {t(s.deleteSubmitting ? 'common.deleting' : 'common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

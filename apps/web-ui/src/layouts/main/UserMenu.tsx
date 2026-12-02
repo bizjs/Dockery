@@ -144,7 +144,7 @@ export function UserMenu() {
 
       <Dialog open={pwOpen} onOpenChange={setPwOpen}>
         <DialogContent closeLabel={t('userMenu.password.close')}>
-          <form onSubmit={submitPwChange}>
+          <form onSubmit={submitPwChange} noValidate>
             <DialogHeader>
               <DialogTitle>{t('userMenu.password.title')}</DialogTitle>
               <DialogDescription>
@@ -177,7 +177,7 @@ export function UserMenu() {
                   required
                 />
               </div>
-              {pwError && <p className="text-sm text-destructive">{t(`userMenu.password.error.${pwError}`)}</p>}
+              {pwError && <p role="alert" className="text-sm text-destructive">{t(`userMenu.password.error.${pwError}`)}</p>}
               {pwSuccess && <p className="text-sm text-emerald-600">{t('userMenu.password.updated')}</p>}
             </div>
             <DialogFooter>

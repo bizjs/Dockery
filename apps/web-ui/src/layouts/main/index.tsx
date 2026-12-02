@@ -7,6 +7,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Outlet, Link } from 'react-router-dom';
 import { Package, ExternalLink } from 'lucide-react';
 
+import { Toaster } from '@/components/ui/sonner';
 import { UserMenu } from './UserMenu';
 
 // __APP_VERSION__ is injected by vite.config.ts at build time.
@@ -91,6 +92,7 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
           </div>
         </div>
       </footer>
+      <Toaster containerAriaLabel={t('common.notifications')} />
     </div>
   );
 }

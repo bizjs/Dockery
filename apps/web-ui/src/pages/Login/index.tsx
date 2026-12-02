@@ -60,7 +60,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4 rounded-lg border bg-card p-6 shadow-sm">
+        <form onSubmit={onSubmit} noValidate className="space-y-4 rounded-lg border bg-card p-6 shadow-sm">
           <div className="space-y-2">
             <Label htmlFor="username">{t('login.username')}</Label>
             <Input

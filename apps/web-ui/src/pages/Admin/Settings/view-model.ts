@@ -1,36 +1,32 @@
 import { ViewModelBase } from 'bizify';
-import { toast } from 'sonner';
 
 import { ApiError } from '@/services/api';
 import { settingsService, type RegistryPolicy } from '@/services/settings.service';
 
 const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 
+type SettingsError =
+  | { key: 'settings.error.invalidTag'; tag: string }
+  | {
+      key:
+        | 'settings.error.tooMany'
+        | 'settings.error.load'
+        | 'settings.error.conflict'
+        | 'settings.error.invalidPolicy'
+        | 'settings.error.update'
+        | 'settings.error.unknown';
+    };
+
 interface State {
   loading: boolean;
   saving: boolean;
-  error: string | null;
+  error: SettingsError | null;
   /** True when the last mutation result could not be confirmed by GET. */
   unknown: boolean;
   policy: RegistryPolicy | null;
   pendingValue: boolean | null;
   exclusionsDraft: string;
   pendingExclusions: string[] | null;
-}
-
-function normalizeExclusions(raw: string): string[] {
-  const tags = raw
-    .split(/[,\n]/)
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-  if (tags.length > 128) {
-    throw new Error('At most 128 overwrite exceptions are allowed.');
-  }
-  const invalid = tags.find((tag) => !tagPattern.test(tag));
-  if (invalid) {
-    throw new Error(`Invalid tag name: ${invalid}`);
-  }
-  return [...new Set(tags)].sort();
 }
 
 function exclusionsDraft(policy: RegistryPolicy): string {
@@ -73,16 +69,25 @@ export class SettingsViewModel extends ViewModelBase<State> {
   requestExclusionsChange() {
     const policy = this.data.policy;
     if (this.data.loading || this.data.saving || !policy?.prevent_tag_overwrite) return;
-    try {
-      const normalized = normalizeExclusions(this.data.exclusionsDraft);
-      if (JSON.stringify(normalized) === JSON.stringify(policy.overwrite_exclusions)) {
-        Object.assign(this.data, { exclusionsDraft: normalized.join(', '), error: null });
-        return;
-      }
-      Object.assign(this.data, { pendingExclusions: normalized, error: null });
-    } catch (err) {
-      this.data.error = err instanceof Error ? err.message : 'Invalid overwrite exceptions';
+    const tags = this.data.exclusionsDraft
+      .split(/[,\n]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    if (tags.length > 128) {
+      this.data.error = { key: 'settings.error.tooMany' };
+      return;
     }
+    const invalid = tags.find((tag) => !tagPattern.test(tag));
+    if (invalid) {
+      this.data.error = { key: 'settings.error.invalidTag', tag: invalid };
+      return;
+    }
+    const normalized = [...new Set(tags)].sort();
+    if (JSON.stringify(normalized) === JSON.stringify(policy.overwrite_exclusions)) {
+      Object.assign(this.data, { exclusionsDraft: normalized.join(', '), error: null });
+      return;
+    }
+    Object.assign(this.data, { pendingExclusions: normalized, error: null });
   }
 
   cancelExclusionsChange() {
@@ -99,45 +104,40 @@ export class SettingsViewModel extends ViewModelBase<State> {
         exclusionsDraft: exclusionsDraft(policy),
         unknown: false,
       });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         loading: false,
         unknown: true,
-        error: err instanceof ApiError ? err.message : 'Failed to load registry settings',
+        error: { key: 'settings.error.load' },
       });
     }
   }
 
-  async confirmChange(): Promise<void> {
+  async confirmChange() {
     const policy = this.data.policy;
     const value = this.data.pendingValue;
     if (!policy || value === null || this.data.saving) return;
 
-    await this.persistPolicy(
-      value,
-      [...policy.overwrite_exclusions],
-      value ? 'Tag overwrite protection enabled' : 'Tag overwrite protection disabled',
-    );
+    if (await this.persistPolicy(value, [...policy.overwrite_exclusions])) {
+      return value ? 'settings.toast.enabled' : 'settings.toast.disabled';
+    }
   }
 
-  async confirmExclusionsChange(): Promise<void> {
+  async confirmExclusionsChange() {
     const policy = this.data.policy;
     const exclusions = this.data.pendingExclusions;
     if (!policy || exclusions === null || this.data.saving) return;
-    await this.persistPolicy(
-      policy.prevent_tag_overwrite,
-      exclusions,
-      exclusions.length === 0 ? 'All overwrite exceptions removed' : 'Overwrite exceptions updated',
-    );
+    if (await this.persistPolicy(policy.prevent_tag_overwrite, exclusions)) {
+      return exclusions.length === 0 ? 'settings.toast.exceptionsCleared' : 'settings.toast.exceptionsUpdated';
+    }
   }
 
   private async persistPolicy(
     preventTagOverwrite: boolean,
     overwriteExclusions: string[],
-    successMessage: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const policy = this.data.policy;
-    if (!policy) return;
+    if (!policy) return false;
 
     Object.assign(this.data, {
       saving: true,
@@ -157,9 +157,9 @@ export class SettingsViewModel extends ViewModelBase<State> {
         exclusionsDraft: exclusionsDraft(updated),
         unknown: false,
       });
-      toast.success(successMessage);
+      return true;
     } catch (err) {
-      const conflict = err instanceof ApiError && err.status === 409;
+      const status = err instanceof ApiError ? err.status : undefined;
       // A timed-out or failed PATCH may still have reached the server. Always
       // reload the authoritative state instead of visually rolling back.
       try {
@@ -169,19 +169,22 @@ export class SettingsViewModel extends ViewModelBase<State> {
           policy: current,
           exclusionsDraft: exclusionsDraft(current),
           unknown: false,
-          error: conflict
-            ? 'Policy was changed by another administrator. Review the current value and try again.'
-            : err instanceof ApiError
-              ? `Update failed: ${err.message}. The current server value has been reloaded.`
-              : 'Update failed. The current server value has been reloaded.',
+          error: {
+            key: status === 409
+              ? 'settings.error.conflict'
+              : status === 422
+                ? 'settings.error.invalidPolicy'
+                : 'settings.error.update',
+          },
         });
       } catch {
         Object.assign(this.data, {
           saving: false,
           unknown: true,
-          error: 'The update result is unknown and the current server value could not be loaded. Retry before making another change.',
+          error: { key: 'settings.error.unknown' },
         });
       }
+      return false;
     }
   }
 }

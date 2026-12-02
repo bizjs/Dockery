@@ -10,7 +10,6 @@ vi.mock('@/services/settings.service', () => ({
     updateRegistryPolicy: vi.fn(),
   },
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn() } }));
 
 import { settingsService } from '@/services/settings.service';
 
@@ -28,7 +27,7 @@ const disabledPolicy: RegistryPolicy = {
 interface SettingsState {
   loading: boolean;
   saving: boolean;
-  error: string | null;
+  error: { key: string; tag?: string } | null;
   unknown: boolean;
   policy: RegistryPolicy | null;
   pendingValue: boolean | null;
@@ -70,7 +69,7 @@ describe('SettingsViewModel', () => {
     expect(updatePolicy).toHaveBeenCalledTimes(1);
     expect(peek(vm).data.policy).toEqual(current);
     expect(peek(vm).data.unknown).toBe(false);
-    expect(peek(vm).data.error).toContain('another administrator');
+    expect(peek(vm).data.error).toEqual({ key: 'settings.error.conflict' });
   });
 
   it('normalizes and persists exact overwrite exceptions', async () => {
@@ -112,7 +111,7 @@ describe('SettingsViewModel', () => {
 
     expect(updatePolicy).not.toHaveBeenCalled();
     expect(peek(vm).data.pendingExclusions).toBeNull();
-    expect(peek(vm).data.error).toContain('Invalid tag name');
+    expect(peek(vm).data.error).toMatchObject({ key: 'settings.error.invalidTag' });
   });
 
   it('does not allow editing exceptions while protection is disabled', async () => {
@@ -139,6 +138,6 @@ describe('SettingsViewModel', () => {
 
     expect(peek(vm).data.policy).toEqual(disabledPolicy);
     expect(peek(vm).data.unknown).toBe(true);
-    expect(peek(vm).data.error).toContain('result is unknown');
+    expect(peek(vm).data.error).toEqual({ key: 'settings.error.unknown' });
   });
 });
