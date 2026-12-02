@@ -1,0 +1,73 @@
+.login-page {
+  position: relative;
+  isolation: isolate;
+  background-image:
+    radial-gradient(ellipse at top left, oklch(0.82 0.1 245 / 0.17), transparent 45%),
+    radial-gradient(ellipse at bottom right, oklch(0.84 0.11 164 / 0.17), transparent 43%);
+}
+
+.login-decoration {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+  mask-image: radial-gradient(ellipse at center, transparent 15%, black 75%);
+}
+
+.login-pattern {
+  --triangle: oklch(0.66 0.14 252 / 0.31);
+  --dot: oklch(0.71 0.14 164 / 0.32);
+  --star: oklch(0.73 0.14 300 / 0.37);
+  position: relative;
+  background:
+    radial-gradient(circle at 58% 23%, var(--dot) 1px, transparent 1.5px),
+    radial-gradient(circle at 29% 78%, var(--dot) 1.75px, transparent 2.25px);
+}
+
+.login-pattern:nth-child(even) {
+  --triangle: oklch(0.69 0.14 165 / 0.30);
+  --dot: oklch(0.69 0.13 252 / 0.35);
+  --star: oklch(0.75 0.15 60 / 0.36);
+}
+
+.login-pattern:nth-child(3n + 2) {
+  rotate: 180deg;
+}
+
+.login-pattern::before,
+.login-pattern::after {
+  content: '';
+  position: absolute;
+  aspect-ratio: 1;
+}
+
+.login-pattern::before {
+  inset-block-start: 28%;
+  inset-inline-start: 18%;
+  inline-size: clamp(0.45rem, 0.95vw, 0.75rem);
+  background-color: var(--triangle);
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+  rotate: -17deg;
+}
+
+.login-pattern::after {
+  inset-block-start: 58%;
+  inset-inline-start: 78%;
+  inline-size: clamp(0.45rem, 0.75vw, 0.65rem);
+  background-color: var(--star);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+}
+
+@media (width < 40rem) {
+  .login-decoration {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .login-pattern:nth-child(n + 25) {
+    display: none;
+  }
+}

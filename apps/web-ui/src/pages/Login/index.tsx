@@ -10,6 +10,9 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import './background.css';
+
+const patternTiles = Array.from({ length: 48 }, (_, index) => index);
 
 export default function LoginPage() {
   const { t } = useTranslation();
@@ -29,7 +32,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-dvh grid-rows-[1fr_auto_1fr] bg-background px-4 sm:px-6">
+    <div className="login-page grid min-h-dvh grid-rows-[1fr_auto_1fr] bg-background px-4 sm:px-6">
+      <div aria-hidden="true" className="login-decoration">
+        {patternTiles.map((tile) => <span key={tile} className="login-pattern" />)}
+      </div>
+
       <header className="flex items-start justify-end pt-4 sm:pt-6">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
