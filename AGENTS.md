@@ -96,7 +96,7 @@ Three roles in the `users` table; `users.role` alone dictates actions (no per-ro
 
 ### Frontend structure (`apps/web-ui/src/`)
 
-- Entry: `main.tsx` → `router.tsx` (React Router v7). Routes: `/login` · `/` (Catalog, AuthGuard) · `/tag-list/:image` · `/admin/users` (AuthGuard `adminOnly`). `App.tsx` is Vite scaffold — **unused**, don't start from it.
+- Entry: `main.tsx` → `router.tsx` (React Router v7). Routes: `/login` · `/` (Catalog, AuthGuard) · `/tag-list/:image` · `/admin/users` (AuthGuard `adminOnly`).
 - `services/registry.service.ts` — only entry point for image data; composes manifest + config blob into `ImageInfo`. **Calls `/api/registry/*` (not `/v2/`)**.
 - `services/auth.service.ts`, `services/user.service.ts` — thin `api.*` wrappers over the Go backend.
 - `services/api.ts` — fetch wrapper with kratoscarf envelope `{code, message, data}` unwrap + `ApiError`.
@@ -128,7 +128,7 @@ shadcn/ui in `components/ui/` (added via `pnpm ui`). Tailwind v4 via `@tailwindc
 - `REGISTRY_STORAGE_*` — passed through to distribution (S3 etc.).
 - `DOCKERY_OTEL_ENDPOINT` (default **unset** → telemetry disabled) — OTLP/HTTP endpoint for distribution's built-in tracing, e.g. `http://jaeger:4318`. Set it to opt in. Dockerfile pins `OTEL_SDK_DISABLED=true` so the default container stays silent (otherwise distribution v3 spams `connection refused` against `localhost:4318`); the registry wrapper flips that when this var is present and exports `OTEL_EXPORTER_OTLP_ENDPOINT` to it.
 
-**Build-time (Vite, `apps/web-ui/.env*`)**: `VITE_REGISTRY_URL` (falls back to `window.location.origin`), plus a few legacy `VITE_*` flags retained for now.
+**Build-time (Vite)**: `APP_VERSION` controls the version displayed in the UI footer. Local builds default to `dev`.
 
 ## Progress (see design §11 for detail)
 

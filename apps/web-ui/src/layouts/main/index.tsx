@@ -13,13 +13,12 @@ const APP_VERSION = __APP_VERSION__;
 
 interface MainLayoutProps {
   title?: string;
-  registryUrl?: string;
 }
 
 /**
  * Main Layout Component
  */
-export function MainLayout({ title = 'Dockery', registryUrl }: MainLayoutProps = {}) {
+export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
   return (
     <div className="flex flex-col min-h-screen bg-background">
       {/* Header */}
@@ -29,10 +28,7 @@ export function MainLayout({ title = 'Dockery', registryUrl }: MainLayoutProps =
             {/* Logo and Title */}
             <Link to="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
               <Package className="h-8 w-8" />
-              <div>
-                <h1 className="text-xl font-bold">{title}</h1>
-                {registryUrl && <p className="text-sm text-header-accent-text">{registryUrl}</p>}
-              </div>
+              <h1 className="text-xl font-bold">{title}</h1>
             </Link>
 
             {/* Navigation Actions */}

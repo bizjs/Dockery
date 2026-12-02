@@ -38,7 +38,6 @@ src/
 ├── layouts/main/      header (UserMenu) + content + footer
 ├── components/
 │   ├── common/        AuthGuard, ErrorPage, SearchBar, …
-│   ├── dialogs/
 │   └── ui/            shadcn/ui generated components
 ├── services/
 │   ├── api.ts           fetch wrapper; unwraps kratoscarf envelope, throws ApiError
@@ -61,11 +60,7 @@ src/
 
 ## Configuration
 
-Vite reads `VITE_*` from `.env*`. Most paths are hard-coded now that the backend always proxies registry calls; `VITE_REGISTRY_URL` still exists as a fallback override (defaults to `window.location.origin`).
-
-```env
-VITE_REGISTRY_URL=
-```
+Registry requests use same-origin `/api/registry/*` URLs. The Vite development server forwards `/api` to `http://localhost:5001`. Set `APP_VERSION` at build time to control the version displayed in the footer. Local builds default to `dev`.
 
 ## Notes for contributors
 

@@ -2,7 +2,7 @@ import { createBrowserRouter, Navigate, type RouterNavigateOptions, type To } fr
 
 import { MainLayout } from '@/layouts/main';
 import { AuthGuard } from '@/components/common/AuthGuard';
-import { ErrorPage } from '@/components/common';
+import { ErrorPage } from '@/components/common/ErrorPage';
 
 import Catalog from '@/pages/Catalog';
 import TagList from '@/pages/TagList';

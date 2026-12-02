@@ -49,14 +49,14 @@ UI 和 Dockery API 都会用到的协议层面：
 | tags | GET | `/v2/<name>/tags/list?n=&last=` | 标签列表（分页） |
 | manifests | GET/HEAD | `/v2/<name>/manifests/<reference>` | 读 manifest；`HEAD` 拿 `Docker-Content-Digest` |
 | manifests | PUT | `/v2/<name>/manifests/<reference>` | 推送 manifest |
-| manifests | DELETE | `/v2/<name>/manifests/<digest>` | **只能按 digest 删**，不能按 tag |
+| manifests | DELETE | `/v2/<name>/manifests/<reference>` | 按 tag 移除单个标签，或按 digest 删除 manifest 及其关联标签 |
 | blobs | GET/HEAD | `/v2/<name>/blobs/<digest>` | 读 layer/config |
 | blobs | DELETE | `/v2/<name>/blobs/<digest>` | 删 blob |
 | uploads | POST/PATCH/PUT | `/v2/<name>/blobs/uploads/...` | 分块上传流程 |
 
 ### 关键细节
 
-- **删除 tag 的正确姿势**：`HEAD /manifests/<tag>` 读取响应头 `Docker-Content-Digest`，然后 `DELETE /manifests/<digest>`。这是目前 `web-ui/src/lib/registry-client/RegistryClient.ts` 里 `deleteTag()` 已经实现的两步走。
+- **Dockery 当前删除流程**：Web UI 调用 `/api/registry/<name>/manifests/<ref>`。后端收到 tag 时先用 `HEAD /manifests/<tag>` 读取 `Docker-Content-Digest`，再用 `DELETE /manifests/<digest>` 删除，可能同时移除指向该 digest 的其他标签。
 - **Accept 头必须带 OCI + Docker v2 一揽子**，否则 manifest 可能被转换为老格式或 406：
   ```
   application/vnd.oci.image.manifest.v1+json,
@@ -65,7 +65,7 @@ UI 和 Dockery API 都会用到的协议层面：
   application/vnd.oci.image.index.v1+json
   ```
 - **分页**：`?n=<page_size>&last=<last_name>`，响应若还有更多会带 `Link: <...>; rel="next"` 头。**v3.1.0 起 tag list 原生支持分页**（PR #4353/#4360），UI 的 TagList 页应切换到真正的分页实现，不再靠 `n=1000` 的兜底大值。Catalog 在 v3.0 就已支持分页。
-- **Docker-Content-Digest 响应头**：manifest/blob 的内容寻址 digest。UI 的 `cache-request.ts` 基于它做条件缓存。
+- **Docker-Content-Digest 响应头**：manifest/blob 的内容寻址 digest。
 
 ---
 

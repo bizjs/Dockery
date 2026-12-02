@@ -53,15 +53,6 @@ export interface ImageInfo {
   platforms?: PlatformEntry[];
 }
 
-interface CatalogResponse {
-  repositories?: string[];
-}
-
-interface TagsResponse {
-  name: string;
-  tags?: string[];
-}
-
 /**
  * Aggregated Catalog view backed by the server-side repo_meta cache.
  * One request returns a page of repositories with their representative
@@ -118,30 +109,6 @@ export async function getOverview(p: OverviewParams = {}): Promise<OverviewRespo
   return api.get<OverviewResponse>(
     `/api/registry/overview${suffix ? '?' + suffix : ''}`,
   );
-}
-
-/** List repositories visible to the current session user. */
-export async function listRepositories(): Promise<{ repo: string; tags: string[] }[]> {
-  // ?? (not destructure default) because the upstream distribution
-  // registry returns {"repositories": null} / {"tags": null} when the
-  // set is empty — e.g. after deleting the last tag of a repo. A
-  // destructure default only covers `undefined`, so tags would stay
-  // null and crash at .length / .map downstream.
-  const response = await api.get<CatalogResponse>('/api/registry/catalog');
-  const repositories = response.repositories ?? [];
-  const results = await Promise.all(
-    repositories.map(async (repo) => {
-      try {
-        const tagsResp = await api.get<TagsResponse>(
-          `/api/registry/${encodeURIComponent(repo)}/tags`,
-        );
-        return { repo, tags: tagsResp.tags ?? [] };
-      } catch {
-        return { repo, tags: [] };
-      }
-    }),
-  );
-  return results;
 }
 
 /**
