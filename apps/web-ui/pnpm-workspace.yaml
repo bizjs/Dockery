@@ -1,0 +1,4 @@
+allowBuilds:
+  msw: false
+minimumReleaseAgeExclude:
+  - vite@8.4.1
