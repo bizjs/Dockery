@@ -294,12 +294,13 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 │   └── dockery.db                    SQLite 主库
 └── config/
     ├── jwt-private.pem               Ed25519 私钥 (0600)，单一 SoT
-    └── jwt-jwks.json                 由私钥派生的 JWKS（RFC 7517/8037），每次启动覆写
+    ├── jwt-jwks.json                 由私钥派生的 JWKS（RFC 7517/8037），每次启动覆写
+    └── registry-secret               Registry 上传签名密钥（0600）
 ```
 
 **私钥是单一真源**；公钥不单独落盘，JWKS 在 dockery-api 启动时从私钥派生并原子写入（tmp + rename），给 registry 消费（`auth.token.jwks`）。切换到 JWKS 的原因：distribution v3.1.0 的 `rootcertbundle` 只接受 CERTIFICATE PEM，会静默丢弃 PUBLIC KEY block；`jwks` 字段接受 RFC 7517 JSON Web Key Set。
 
-**registry-secret**：当前直接写在 `config.yml` 里作为 placeholder，尚未持久化到 `/data/config/`；M4 密钥轮换时一并落盘。
+容器入口在首次启动生成 Registry 上传签名密钥，并保存到 `/data/config/registry-secret`。后续启动复用文件中的值。显式设置的 `REGISTRY_HTTP_SECRET` 优先。
 
 **备份 = `/data` 目录整包**。没有 `/data/db/dockery.db` + `/data/config/jwt-private.pem`，老 token 验不过，用户登不上，等于从零重建。
 

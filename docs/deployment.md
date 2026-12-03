@@ -53,19 +53,15 @@ all-in-one 镜像并整套跑起来;`make dev-logs` / `make dev-down` / `make de
 **B. 拉 GHCR 镜像**(适合纯部署):
 
 ```bash
-curl -O https://raw.githubusercontent.com/bizjs/Dockery/main/docker-compose.ghcr.yml
+curl -fLO https://raw.githubusercontent.com/bizjs/Dockery/main/docker-compose.ghcr.yml
+curl -fLO https://raw.githubusercontent.com/bizjs/Dockery/main/.env.example
+cp -n .env.example .env
+chmod 600 .env
 ```
 
-在 Compose 文件同目录创建 `.env`，权限设为 `0600`。替换示例中的域名、镜像版本和两个占位值。用 `openssl rand -hex 24` 生成初始密码，用 `openssl rand -hex 32` 生成 Registry 密钥。
+在 `.env` 填写 `DOCKERY_PUBLIC_URL` 和 `DOCKERY_ADMIN_PASSWORD`。可用 `openssl rand -hex 24` 生成初始密码。Registry 上传签名密钥由容器首次启动时生成并保存到 `/data/config/registry-secret`。[生产变量模板](../.env.example)
 
-```dotenv
-DOCKERY_ADMIN_PASSWORD=<首次初始化的管理员密码>
-DOCKERY_PUBLIC_URL=https://registry.example.com
-REGISTRY_HTTP_SECRET=<Registry 上传状态签名密钥>
-DOCKERY_IMAGE=ghcr.io/bizjs/dockery:<version>
-```
-
-将 `<version>` 替换为支持 `DOCKERY_PUBLIC_URL` 的镜像版本。使用 `0.10.1` 等旧版镜像时，填 `REGISTRY_AUTH_TOKEN_REALM=https://registry.example.com/token`。同时设置两项时，完整的 `REGISTRY_AUTH_TOKEN_REALM` 优先。
+将 `<version>` 替换为支持 `DOCKERY_PUBLIC_URL` 的镜像版本。`0.10.1` 等旧版镜像需沿用原部署配置，或在自定义启动配置中把完整的 `REGISTRY_AUTH_TOKEN_REALM` 传入容器。
 
 ```bash
 docker compose -f docker-compose.ghcr.yml pull
@@ -77,6 +73,8 @@ docker compose -f docker-compose.ghcr.yml up -d
 ---
 
 ## 3. 首次启动:会发生什么
+
+容器入口首次生成 32 字节随机值作为 Registry 上传签名密钥，以 `0600` 权限保存到 `/data/config/registry-secret`。以后启动读取同一份文件。
 
 dockery-api 进程按顺序做:
 
@@ -104,15 +102,13 @@ Caddy 最后启动，在容器的 `:5000` 提供统一 HTTP 入口。生产 Comp
 | 变量 | 生产要求 | 说明 |
 |---|---|---|
 | `DOCKERY_ADMIN_PASSWORD` | **必填** | Compose 每次解析都要求有值。后端只在用户表为空时用它创建管理员，已有账号可通过 UI 或 `dockery-api user passwd` 改密。 |
-| `DOCKERY_PUBLIC_URL` | **必填**，已有兼容覆盖时可省略 | Docker 客户端实际访问的 Dockery 地址，如 `https://registry.example.com`。容器自动追加 `/token`。本地开发默认 `http://localhost:5001`。 |
-| `REGISTRY_AUTH_TOKEN_REALM` | 兼容覆盖 | 显式设置时优先。填写 Docker 客户端可达的完整 token 地址，如 `https://registry.example.com/token`。 |
-| `REGISTRY_HTTP_SECRET` | **必填** | 为每套部署生成独立的随机密钥，升级和重启时沿用。它用于签名 Registry 上传状态，更换后正在进行的上传可能需要重试。 |
+| `DOCKERY_PUBLIC_URL` | **必填** | Docker 客户端实际访问的 Dockery 地址，如 `https://registry.example.com`。容器自动追加 `/token`。本地开发默认 `http://localhost:5001`。 |
 | `DOCKERY_IMAGE` | 建议固定 | 选择已验证的镜像标签或摘要。默认值为 `ghcr.io/bizjs/dockery:latest`。此变量由 Compose 用来选镜像。 |
 | `DOCKERY_ADMIN_USERNAME` | 可选 | 默认 `admin`。仅在用户表为空时生效。 |
 
-容器启动时为 Distribution 和 TagGuard 统一设置 token 地址。Docker 客户端从 `WWW-Authenticate` 响应头读取这个地址。切换到 `DOCKERY_PUBLIC_URL` 时，从部署环境移除旧覆盖项，再重新创建容器。
+容器启动时为 Distribution 和 TagGuard 统一设置 token 地址。Docker 客户端从 `WWW-Authenticate` 响应头读取这个地址。迁移到仓库提供的 Compose 时，在 `.env` 填写 `DOCKERY_PUBLIC_URL`，再重新创建容器。
 
-升级时保留 `.env` 或部署系统中的变量。`REGISTRY_HTTP_SECRET` 和管理员初始密码应存放在受保护的配置中。其他 Distribution 变量可以按需添加到 Compose 的 `environment`。见 [§4.3](#43-distribution-registry-配置registry_)。
+升级时保留 `.env` 或部署系统中的变量，并继续挂载原来的 `/data`。管理员初始密码应存放在受保护的配置中。其他 Distribution 变量可以按需添加到 Compose 的 `environment`。见 [§4.3](#43-distribution-registry-配置registry_)。
 
 ### 4.2 dockery-api YAML 配置
 
@@ -166,8 +162,8 @@ distribution 有**原生** env 替换机制:`REGISTRY_<A>_<B>_<C>=v` → `config
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token`（镜像内） | 可直接指定完整令牌地址。新版镜像也能从 `DOCKERY_PUBLIC_URL` 生成（见 §4.1） |
-| `REGISTRY_HTTP_SECRET` | 固定占位值（镜像内） | 生产 Compose 必填，通过环境变量覆盖 `http.secret`（见 §4.1） |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖。通过自定义部署配置显式传入容器时优先，值为完整 token 地址，如 `https://registry.example.com/token`。 |
+| `REGISTRY_HTTP_SECRET` | 从 `/data/config/registry-secret` 加载 | 可选覆盖。自定义部署显式传入容器时优先使用该值，磁盘上的密钥可供之后的默认启动继续使用。 |
 | `REGISTRY_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY` | `/data/registry` | 默认 OK;容器外挂 volume |
 | `REGISTRY_STORAGE_DELETE_ENABLED` | `true` | 必须为 true,否则 UI 删除不工作 |
@@ -205,12 +201,14 @@ environment:
 │   └── dockery.db         SQLite 主库 — users / repo_permissions / audit_log
 └── config/
     ├── jwt-private.pem    Ed25519 私钥(0600)— 单一真源
-    └── jwt-jwks.json      派生的 JWKS(每次启动覆写)
+    ├── jwt-jwks.json      派生的 JWKS(每次启动覆写)
+    └── registry-secret    Registry 上传签名密钥(0600)
 ```
 
 **备份 = `/data/` 整包打 tar**。任何时候只要保住:
 - `db/dockery.db` → 用户、权限、审计日志都还在
 - `config/jwt-private.pem` → 已签出去的 token 仍然能验(虽然 5 分钟就过期,但避免用户被迫重登)
+- `config/registry-secret` → Registry 重启后可以继续校验之前的上传状态
 - `registry/` → 镜像本身
 
 没 `jwt-private.pem` 就等于 registry 的信任根丢了 — 所有在途 token 作废,用户被迫全员重新 `docker login`。
@@ -290,7 +288,21 @@ services:
 
 ## 6. 升级与回滚
 
-替换旧版生产 Compose 前，按 [§4.1](#41-容器环境变量) 补齐必填变量，并确认前置代理可以访问 [新的端口绑定](#51-tls-终端)。后续升级时，将 `DOCKERY_IMAGE` 更新为目标版本，沿用同一个 `REGISTRY_HTTP_SECRET`。
+替换旧版生产 Compose 前，按 [§4.1](#41-容器环境变量) 补齐必填变量，并确认前置代理可以访问 [端口绑定](#51-tls-终端)。后续升级时，将 `DOCKERY_IMAGE` 更新为目标版本，保留 `/data` 让容器继续使用已有密钥。
+
+如果旧容器通过环境变量设置过 `REGISTRY_HTTP_SECRET`，可在升级前把旧值导入持久文件，避免切换上传签名密钥。以下命令从运行中的旧容器读取变量，已有持久文件时会停下。
+
+```bash
+docker exec dockery sh -euc '
+  : "${REGISTRY_HTTP_SECRET:?set in the existing container}"
+  umask 077
+  mkdir -p /data/config
+  set -C
+  printf "%s\n" "$REGISTRY_HTTP_SECRET" > /data/config/registry-secret
+'
+```
+
+直接升级且卷里还没有这个文件时，容器会生成新值。仍在进行的旧上传可能需要重新推送。
 
 **升级**:
 
@@ -363,7 +375,7 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 
 | 症状 | 原因 / 排查 |
 |---|---|
-| Compose 报 `required variable ... is missing a value` | 检查 `.env` 或部署环境中是否提供了 §4.1 的三项必填变量 |
+| Compose 报 `required variable ... is missing a value` | 检查 `.env` 或部署环境中是否提供了 §4.1 的必填变量 |
 | `docker login` 超时 | 检查 `DOCKERY_PUBLIC_URL` 或 `REGISTRY_AUTH_TOKEN_REALM` 对应的域名、DNS 和防火墙设置 |
 | `docker push` 401 `invalid_token` | `dockery.token.issuer` / `audience` 和 registry `auth.token.issuer` / `service` 不一致;**或** `jwt-jwks.json` 丢了(重启 api 会自动重建) |
 | 启动后 registry 进程一直 "RESTARTING" | jwt-jwks.json 30 s 内没出现 → 看 `docker logs dockery | grep dockery-api`,十有八九 DB 打不开(volume 权限)或 admin 密码没设 |

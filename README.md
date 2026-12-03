@@ -67,24 +67,23 @@ docker run -d \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD \
   -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
-  -e REGISTRY_HTTP_SECRET \
   'ghcr.io/bizjs/dockery:<version>'
 ```
 
-运行前导出 `DOCKERY_ADMIN_PASSWORD` 和 `REGISTRY_HTTP_SECRET`，并选择支持 `DOCKERY_PUBLIC_URL` 的镜像版本。密钥和旧版镜像配置见 [部署指南](./docs/deployment.md#2-快速部署)。
+运行前导出 `DOCKERY_ADMIN_PASSWORD`，并选择支持 `DOCKERY_PUBLIC_URL` 的镜像版本。密钥和旧版镜像配置见 [部署指南](./docs/deployment.md#2-快速部署)。
 
 `-v /srv/dockery:/data` 把宿主目录 bind-mount 到容器,生产推荐(好备份)。快速尝试用 named volume(`-v dockery-data:/data`)也行。详见 [存储](#存储--data常用)。
 
 ### 方式 B —— `docker compose`
 
-将 `.env` 放在 `docker-compose.ghcr.yml` 同目录，填好管理员密码、Registry 签名密钥和 `DOCKERY_PUBLIC_URL`，再用 `DOCKERY_IMAGE` 固定镜像版本。[Compose 文件](./docker-compose.ghcr.yml) · [.env 示例](./docs/deployment.md#2-快速部署)
+在 `docker-compose.ghcr.yml` 同目录运行 `cp -n .env.example .env`，填好管理员密码和 `DOCKERY_PUBLIC_URL`，再用 `DOCKERY_IMAGE` 固定镜像版本。[生产变量模板](./.env.example) · [部署指南](./docs/deployment.md#2-快速部署)
 
 ```bash
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Compose 每次解析配置都要求三个必填变量有值。后端只在用户表为空时使用初始管理员密码。重启和升级时沿用同一个 Registry 签名密钥。
+后端只在用户表为空时使用初始管理员密码。Registry 上传签名密钥首次启动时自动写入 `/data/config/registry-secret`，重启和升级时复用。
 
 ## 用户与权限管理
 
@@ -112,14 +111,13 @@ docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 | 变量 | 说明 |
 |---|---|
 | `DOCKERY_ADMIN_PASSWORD` | 初始化管理员的密码，仅在用户表为空时生效。 |
-| `DOCKERY_PUBLIC_URL` | Docker 客户端可达的 HTTPS 基础地址，容器自动追加 `/token`。已设置兼容覆盖项时可省略。 |
-| `REGISTRY_HTTP_SECRET` | 每套部署独立的随机密钥，用于签名 Registry 上传状态。 |
+| `DOCKERY_PUBLIC_URL` | Docker 客户端可达的 HTTPS 基础地址，容器自动追加 `/token`。 |
 
 **其他生产配置**
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。可填写完整 token 地址，例如 `https://registry.example.com/token`。两项均设置时优先使用此值。 |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。通过自定义部署配置显式传入容器时优先，值为完整 token 地址，如 `https://registry.example.com/token`。 |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动的 admin 用户名。users 表为空才生效。 |
 | `DOCKERY_IMAGE` *(仅 Compose)* | `ghcr.io/bizjs/dockery:latest` | 建议固定到已验证的镜像标签或摘要。 |
 
@@ -127,6 +125,7 @@ docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 
 | 变量 | 说明 |
 |---|---|
+| `REGISTRY_HTTP_SECRET` | 可选的上传签名密钥覆盖项。自定义部署显式传入容器时优先，默认使用持久文件。 |
 | `REGISTRY_STORAGE_*` | 原样透传给 distribution,切 S3 / OSS / Azure 等存储后端。见 [distribution 配置文档](https://distribution.github.io/distribution/about/configuration/)。 |
 | 其他 `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` 都会被 distribution 消费(日志级别、HTTP header 等)。 |
 | `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP 遥测端点,例如 `http://jaeger:4318`。**默认不设,遥测关闭**。distribution v3 默认会往 `localhost:4318` 刷 traces,不开收集器就会持续打 `connection refused`;Dockerfile 因此固定 `OTEL_SDK_DISABLED=true`,只有设置本变量时才打开并把 `OTEL_EXPORTER_OTLP_ENDPOINT` 指过去。 |
@@ -157,7 +156,8 @@ volumes:
 ├── db/dockery.db      SQLite(users / repo_permissions / audit_log)
 └── config/
     ├── jwt-private.pem  Ed25519 私钥(0600),单一真源
-    └── jwt-jwks.json    每次启动由私钥派生
+    ├── jwt-jwks.json    每次启动由私钥派生
+    └── registry-secret  Registry 上传签名密钥(0600)
 ```
 
 **备份 = `/data` 整包**。丢 `jwt-private.pem` → 签出去的 token 全废;丢 `dockery.db` → 用户表重置。

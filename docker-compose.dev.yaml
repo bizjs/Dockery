@@ -57,7 +57,6 @@ services:
       DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:-changeme}"
       # Address the Docker CLI uses to reach Dockery.
       DOCKERY_PUBLIC_URL: "${DOCKERY_PUBLIC_URL:-http://localhost:5001}"
-      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-}"
     volumes:
       - dockery-dev-data:/data
 

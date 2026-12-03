@@ -1,5 +1,5 @@
-# Set DOCKERY_ADMIN_PASSWORD and REGISTRY_HTTP_SECRET in the deployment
-# environment or .env. Set DOCKERY_PUBLIC_URL or REGISTRY_AUTH_TOKEN_REALM.
+# Set DOCKERY_ADMIN_PASSWORD and DOCKERY_PUBLIC_URL in the deployment
+# environment or .env.
 # Pin DOCKERY_IMAGE in production. See docs/deployment.md.
 services:
   dockery:
@@ -13,11 +13,7 @@ services:
       DOCKERY_ADMIN_USERNAME: "${DOCKERY_ADMIN_USERNAME:-admin}"
       # The API uses this only when the users table is empty.
       DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:?set DOCKERY_ADMIN_PASSWORD for initial admin setup}"
-      # Require a public address. The entrypoint uses the legacy override
-      # directly when it is supplied.
-      DOCKERY_PUBLIC_URL: "${DOCKERY_PUBLIC_URL:-${REGISTRY_AUTH_TOKEN_REALM:?set DOCKERY_PUBLIC_URL to the public Dockery URL}}"
-      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-}"
-      REGISTRY_HTTP_SECRET: "${REGISTRY_HTTP_SECRET:?set a persistent random REGISTRY_HTTP_SECRET}"
+      DOCKERY_PUBLIC_URL: "${DOCKERY_PUBLIC_URL:?set DOCKERY_PUBLIC_URL to the public Dockery URL}"
     volumes:
       - dockery-data:/data
 

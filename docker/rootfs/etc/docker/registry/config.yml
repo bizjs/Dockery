@@ -26,14 +26,11 @@ storage:
       interval: 24h
       dryrun: false
 
+# The container entrypoint supplies http.secret via REGISTRY_HTTP_SECRET.
 http:
   addr: 127.0.0.1:5001
   # Keep blob upload URLs on the scheme clients used at the proxy.
   relativeurls: true
-  # M4: rotate by overwriting /data/config/registry-secret and restarting.
-  # Kept as a placeholder for now; dockery-api writes the real value on
-  # first start.
-  secret: dockery-registry-secret-placeholder
   headers:
     X-Content-Type-Options: [nosniff]
   debug:

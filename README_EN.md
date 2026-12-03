@@ -67,24 +67,23 @@ docker run -d \
   -v /srv/dockery:/data \
   -e DOCKERY_ADMIN_PASSWORD \
   -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
-  -e REGISTRY_HTTP_SECRET \
   'ghcr.io/bizjs/dockery:<version>'
 ```
 
-Export `DOCKERY_ADMIN_PASSWORD` and `REGISTRY_HTTP_SECRET` before running the command. Use your hostname and an image tag that supports `DOCKERY_PUBLIC_URL`. [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
+Export `DOCKERY_ADMIN_PASSWORD` before running the command. Use your hostname and an image tag that supports `DOCKERY_PUBLIC_URL`. [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
 
 `-v /srv/dockery:/data` bind-mounts a host directory — recommended in production for easy backup. A named volume (`-v dockery-data:/data`) is fine for a quick try. See [Storage](#storage--data-common).
 
 ### Option B — `docker compose`
 
-Create a `.env` file next to `docker-compose.ghcr.yml` with the admin password, registry signing secret, and `DOCKERY_PUBLIC_URL`. Pin the image with `DOCKERY_IMAGE`. [Compose file](./docker-compose.ghcr.yml) · [Example .env (CN)](./docs/deployment.md#2-快速部署)
+Run `cp -n .env.example .env` next to `docker-compose.ghcr.yml`. Set the admin password and `DOCKERY_PUBLIC_URL`. Pin the image with `DOCKERY_IMAGE`. [Production environment template](./.env.example) · [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
 
 ```bash
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Compose requires all three variables whenever it reads the file. The API uses the initial admin password only when the users table is empty. Reuse the registry signing secret across restarts and upgrades.
+The API uses the initial admin password only when the users table is empty. Dockery generates the registry upload signing secret on first boot and reuses `/data/config/registry-secret` across restarts and upgrades.
 
 ## User & permission management
 
@@ -112,14 +111,13 @@ Admins can switch **Settings → Registry → Tag overwrite protection** at runt
 | Variable | Notes |
 |---|---|
 | `DOCKERY_ADMIN_PASSWORD` | Initial admin password. The API uses it when the users table is empty. |
-| `DOCKERY_PUBLIC_URL` | Public HTTPS base URL that Docker clients can reach. Dockery appends `/token`. Optional when the legacy override is set. |
-| `REGISTRY_HTTP_SECRET` | Random secret unique to the deployment, used to sign registry upload state. |
+| `DOCKERY_PUBLIC_URL` | Public HTTPS base URL that Docker clients can reach. Dockery appends `/token`. |
 
 **Other production settings**
 
 | Variable | Default | Notes |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | Derived from `DOCKERY_PUBLIC_URL` | Legacy override for a full token URL, such as `https://registry.example.com/token`. Takes precedence when set. |
+| `REGISTRY_AUTH_TOKEN_REALM` | Derived from `DOCKERY_PUBLIC_URL` | Legacy override for a full token URL, such as `https://registry.example.com/token`. Takes precedence when passed explicitly to the container in a custom deployment. |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | First-boot admin username. Only used when the users table is empty. |
 | `DOCKERY_IMAGE` *(Compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a tested tag or digest. |
 
@@ -127,6 +125,7 @@ Admins can switch **Settings → Registry → Tag overwrite protection** at runt
 
 | Variable | Notes |
 |---|---|
+| `REGISTRY_HTTP_SECRET` | Optional upload signing secret override. When passed to the container in a custom deployment, it takes precedence over the persisted secret. |
 | `REGISTRY_STORAGE_*` | Forwarded verbatim to distribution. Switch blob backend to S3 / OSS / Azure, etc. See [distribution configuration](https://distribution.github.io/distribution/about/configuration/). |
 | Any other `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` is consumed by distribution (log level, HTTP headers, etc.). |
 | `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP endpoint for telemetry, e.g. `http://jaeger:4318`. **Unset by default → telemetry disabled.** distribution v3 otherwise tries to POST traces to `localhost:4318` and floods the log with `connection refused`; the Dockerfile pins `OTEL_SDK_DISABLED=true` to silence that, and the registry wrapper flips it back on + exports `OTEL_EXPORTER_OTLP_ENDPOINT` only when this var is set. |
@@ -157,7 +156,8 @@ Layout inside `/data`:
 ├── db/dockery.db      SQLite (users / repo_permissions / audit_log)
 └── config/
     ├── jwt-private.pem  Ed25519 private key (0600) — single source of truth
-    └── jwt-jwks.json    JWKS derived from the private key on every boot
+    ├── jwt-jwks.json    JWKS derived from the private key on every boot
+    └── registry-secret  Registry upload signing secret (0600)
 ```
 
 **Back up `/data` as a whole.** Lose `jwt-private.pem` → all issued tokens are void; lose `dockery.db` → user table reset.
