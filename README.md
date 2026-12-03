@@ -91,15 +91,11 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 **Web UI（管理员菜单 → Manage users）** —— 创建用户、改角色、改密、启用/禁用、删除，以及通过 permissions 抽屉给 `write` / `view` 用户添加/编辑/撤销仓库模式。`view` 角色登录后不会看到删除按钮。所有用户都可在头像菜单里自助改密。
 
-**CLI 备用**（无需启动 HTTP 服务）：
+**账号应急恢复**。无法登录 Web UI 时，先确认管理员用户名，再按提示重置密码。这两条命令直接访问数据库，无需启动 HTTP 服务。示例以 `admin` 为用户名。
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42     # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
 系统会拒绝删除或降级最后一个 admin。

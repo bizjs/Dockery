@@ -91,15 +91,11 @@ First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSW
 
 **Web UI (admin menu → Manage users)** — create users, edit role, reset password, enable/disable, delete, and manage per-user repo patterns in a drawer for `write` / `view` accounts. Users with the `view` role don't see the tag-delete button. Everyone can self-service password change via the avatar menu.
 
-**CLI fallback** (no HTTP server required):
+**Account recovery.** If you cannot sign in to the Web UI, use the CLI to find the administrator account and reset its password. These commands access the database directly and work without the HTTP server. The example uses `admin` as the username.
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
 Deleting or demoting the last admin is refused.

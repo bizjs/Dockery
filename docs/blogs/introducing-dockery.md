@@ -22,7 +22,7 @@
 
 **UI 与 CLI 共用同一套授权。** 某个用户在网页里看不到的仓库,他用 `docker pull` 也拉不到。没有"UI 过滤了但 CLI 能直连"的错位。
 
-**改密不用登机器。** UI 里改、或者一条 `docker exec ... dockery-api user passwd alice` 就行,不必 SSH 上去改 htpasswd 再 reload。
+**在网页上改密。** 无法登录网页时，可在宿主机执行 `docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin` 重置管理员密码。
 
 **搬家就 tar 一下。** 所有状态 —— 镜像 blob、用户表、审计日志、JWT 私钥 —— 都在 `/data` 下。整包 tar 出来,换台机器解压启动,全部带过去。
 

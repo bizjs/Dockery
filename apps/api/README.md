@@ -23,14 +23,12 @@ make api               # regenerate ent / wire after schema edits
 make run               # ./bin/dockery-api -conf ./configs  (HTTP on :5001)
 go test ./...          # unit + integration tests
 
-# Manage users without starting the HTTP server:
+# Emergency account recovery without starting the HTTP server
 ./bin/dockery-api -conf ./configs user list
-./bin/dockery-api -conf ./configs user create alice write
-./bin/dockery-api -conf ./configs user grant  alice 'alice/*,shared/app'
-./bin/dockery-api -conf ./configs user passwd alice
-./bin/dockery-api -conf ./configs user revoke 42
-./bin/dockery-api -conf ./configs user delete alice
+./bin/dockery-api -conf ./configs user passwd admin
 ```
+
+Use the administrator's actual username for `user passwd`. Manage accounts and repository permissions in the Web UI.
 
 ## Routes (`internal/server/routes.go`)
 

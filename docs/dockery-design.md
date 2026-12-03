@@ -655,14 +655,14 @@ ports:
 - **M1.4** ✅ 容器化 —— 四阶段 Dockerfile + nginx + **supervisord** + `docker-compose.yaml`（本地 build）。**未建** `docker-compose.dev.yaml` / `docker-compose.ghcr.yml`
 - **M2.1** ✅ ent schema (User/RepoPermission/AuditLog) + SQLite + auto-migrate
 - **M2.2** ✅ 密钥 (Ed25519) + JWKS 派生写盘 + Token 签发 (JWT/EdDSA) + Scope 匹配 —— 全层单测覆盖
-- **M2.3** ✅ EnsureAdmin + bcrypt + CLI (`user list/create/passwd/grant/revoke/delete`) + `/token` 真实签发 + `/api/auth/login` 真实验证
+- **M2.3** ✅ EnsureAdmin + bcrypt + 本地用户管理 CLI + `/token` 真实签发 + `/api/auth/login` 真实验证
 - **M2.4** ✅ Registry 切 token auth（`auth.token.jwks` → `/data/config/jwt-jwks.json`；`REGISTRY_AUTH_TOKEN_REALM` 由 env 覆盖）。distribution v3.1.0 不接受 PUBLIC KEY PEM 的 `rootcertbundle`，故改用 JWKS
 - **M3**   ⏳ UI 接入与权限化 —— **部分完成**
   - ✅ kratoscarf `auth/session`（内存 Store）、`RequireSession` / `RequireAdmin`
   - ✅ Auth Login/Me/Logout；User List/Create/Get/Update/Delete/SetPassword
   - ✅ UI：Login 页 + AuthGuard（含 adminOnly）+ Header UserMenu + Admin/Users 页（创建/禁用/删除）
   - ✅ UI `registry.service.ts` 改走 `/api/registry/*`
-  - ⬜ **PermissionService handler 全部 `errNotImplemented()`**（biz 层就绪）—— admin 无法在 UI/HTTP 管理 repo 授权（仅 CLI）
+  - ⬜ 当时尚未接入仓库授权的 HTTP 接口和 UI，使用本地 CLI 管理。
   - ⬜ UI 用户管理页缺 role 编辑 / 改密 / 自助改密 / 权限列表
   - ⬜ UI 按角色隐藏 / 禁用删除按钮
 - **M4**   ⬜ 打磨与发布 —— 全部 TODO
@@ -731,7 +731,7 @@ ports:
 
 #### M2.3 用户初始化
 9. **[我]** `biz/user.go`：`EnsureAdmin()` —— 启动时若 users 表空，从 `DOCKERY_ADMIN_USERNAME`/`DOCKERY_ADMIN_PASSWORD`（env 优先于 yaml）创建首位 admin；未设密码则进程 fatal（不随机生成，避免日志泄漏）。
-10. **[我]** `cmd/api` 子命令：`dockery-api user list/create/passwd/grant/revoke/delete`，M3 UI 未好前的管理口。
+10. **[我]** `cmd/api` 在 Web UI 上线前提供本地用户管理命令。现在保留 `user list` 和 `user passwd` 作为应急入口。
 
 #### M2.4 接入 Registry
 11. **[我]** `service/token.go`：`GET /token` handler —— 解 Basic Auth、查 ent、求交集、签 JWT、写审计（审计写入是 M4 待办）。这个 handler 不套 kratoscarf 的 response wrapper（要返回 Docker 规定的 JSON 结构）。
@@ -750,7 +750,7 @@ ports:
 **验收**：
 - `docker login :5001` 用 env 注入的 admin 通过；
 - admin 能 push 任意 repo；
-- `dockery-api user create alice`、`dockery-api user grant alice 'alice/*' pull,push` 后，alice 能 push `alice/foo`、不能 push `bob/bar`；
+- 从用户管理页创建 `write` 用户 `alice` 并添加仓库规则 `alice/*`。随后验证 alice 可以推送 `alice/foo`，且对 `bob/bar` 的推送请求被拒绝。
 - 未授权返 401；权限改动立即生效（无需重启，下一次 /token 签发即反映）；
 - `readyz` 在密钥/DB 未就绪前返 503，就绪后返 200。
 

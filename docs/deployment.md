@@ -313,15 +313,11 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 **Web UI**(管理员菜单 → Manage users):创建 / 改角色 / 改密 / 禁用 / 删除 / 管理 repo 模式。
 
-**CLI**(无 HTTP 即可用):
+**账号应急恢复**。无法登录 Web UI 时，在 Dockery 容器中查看账号，以实际管理员用户名替换示例中的 `admin`，再按提示重置密码。
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
 系统会拒绝:
