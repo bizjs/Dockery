@@ -40,7 +40,7 @@ dev-reset:
 .PHONY: test-integration
 # test the real API binary with temporary SQLite and a fixture Registry
 test-integration:
-	cd tests && go test ./integration -count=1
+	cd tests && go test ./integration -count=1 -v
 
 .PHONY: test-e2e
 # build and test a standalone Dockery image with Docker CLI and Chromium

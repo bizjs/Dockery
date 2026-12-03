@@ -10,6 +10,8 @@ pnpm --dir tests/e2e exec playwright install chromium
 make test-e2e
 ```
 
+`make test-integration` streams each test and subtest as it runs, followed by its result and duration. If a test fails, the fixture also prints its API log.
+
 On Linux, add `--with-deps` to the Playwright install command if Chromium's system libraries are missing. E2E expects a local Docker daemon. The suite publishes a temporary loopback port, uses throwaway Docker credentials, and removes its container, anonymous volume, and fixture tags on exit. To test an existing local image, use `cd tests && DOCKERY_E2E_IMAGE=dockery:your-tag go test ./e2e -count=1 -v -timeout=10m`.
 
 | Feature | Integration | E2E |
