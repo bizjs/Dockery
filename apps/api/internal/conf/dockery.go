@@ -41,10 +41,9 @@ type DockeryToken struct {
 	Issuer     string `json:"issuer"      yaml:"issuer"`
 	Audience   string `json:"audience"    yaml:"audience"`
 	TTLSeconds int    `json:"ttl_seconds" yaml:"ttl_seconds"`
-	// PublicURL is the externally-reachable URL the registry advertises
-	// in its WWW-Authenticate challenge (<PublicURL>/token). Leave empty
-	// to derive from the request host; explicit override is needed when
-	// behind a reverse proxy with a different hostname.
+	// PublicURL is the fallback base URL for TagGuard's Bearer challenge.
+	// REGISTRY_AUTH_TOKEN_REALM and DOCKERY_PUBLIC_URL take precedence.
+	// When none is set, TagGuard derives the token URL from the request.
 	PublicURL string `json:"public_url" yaml:"public_url"`
 }
 

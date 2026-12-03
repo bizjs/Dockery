@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# Supervisord passes the same token endpoint to Distribution and TagGuard.
+realm=$(printf '%s' "${REGISTRY_AUTH_TOKEN_REALM:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+if [ -z "$realm" ]; then
+  public_url=$(printf '%s' "${DOCKERY_PUBLIC_URL:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s|/*$||')
+  realm="${public_url:-http://localhost:5001}/token"
+fi
+export REGISTRY_AUTH_TOKEN_REALM="$realm"
+
+exec "$@"

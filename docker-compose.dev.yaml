@@ -55,9 +55,9 @@ services:
       # `up` just works; override via the shell env for anything shared.
       DOCKERY_ADMIN_USERNAME: admin
       DOCKERY_ADMIN_PASSWORD: "${DOCKERY_ADMIN_PASSWORD:-changeme}"
-      # Realm the docker CLI is told to fetch tokens from — must match
-      # the host:port you actually hit.
-      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-http://localhost:5001/token}"
+      # Address the Docker CLI uses to reach Dockery.
+      DOCKERY_PUBLIC_URL: "${DOCKERY_PUBLIC_URL:-http://localhost:5001}"
+      REGISTRY_AUTH_TOKEN_REALM: "${REGISTRY_AUTH_TOKEN_REALM:-}"
     volumes:
       - dockery-dev-data:/data
 

@@ -43,7 +43,7 @@ make dev DOCKERY_ADMIN_PASSWORD='change-me'   # 本地构建镜像并启动整�
 open http://localhost:5001      # 用 admin / change-me 登录
 ```
 
-`DOCKERY_ADMIN_PASSWORD` 只在 `/data` 首次初始化时生效。TLS 请自挂反向代理（M4 会内置）。
+`DOCKERY_ADMIN_PASSWORD` 只在首次初始化管理员时生效。生产 HTTPS 由前置反向代理提供。[TLS 配置](./docs/deployment.md#51-tls-终端)
 
 ### 推送镜像
 
@@ -55,7 +55,7 @@ docker push localhost:5001/demo/hello:1
 
 ## 正式部署
 
-生产环境直接拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:5001`(或实际地址)加进 `insecure-registries`。
+生产部署使用预构建镜像，建议固定已验证的镜像标签或摘要。内置 Caddy 提供 HTTP，下方示例将端口绑定到宿主机回环地址，由同机反向代理提供 HTTPS。[镜像仓库](https://github.com/bizjs/Dockery/pkgs/container/dockery) · [TLS 配置](./docs/deployment.md#51-tls-终端)
 
 ### 方式 A —— `docker run`
 
@@ -63,29 +63,28 @@ docker push localhost:5001/demo/hello:1
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 127.0.0.1:5001:5000 \
   -v /srv/dockery:/data \
-  -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
-  -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
-  ghcr.io/bizjs/dockery:0.1.0
+  -e DOCKERY_ADMIN_PASSWORD \
+  -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
+  -e REGISTRY_HTTP_SECRET \
+  'ghcr.io/bizjs/dockery:<version>'
 ```
+
+运行前导出 `DOCKERY_ADMIN_PASSWORD` 和 `REGISTRY_HTTP_SECRET`，并选择支持 `DOCKERY_PUBLIC_URL` 的镜像版本。密钥和旧版镜像配置见 [部署指南](./docs/deployment.md#2-快速部署)。
 
 `-v /srv/dockery:/data` 把宿主目录 bind-mount 到容器,生产推荐(好备份)。快速尝试用 named volume(`-v dockery-data:/data`)也行。详见 [存储](#存储--data常用)。
 
 ### 方式 B —— `docker compose`
 
-用仓库里的 [`docker-compose.ghcr.yml`](./docker-compose.ghcr.yml):
+将 `.env` 放在 `docker-compose.ghcr.yml` 同目录，填好管理员密码、Registry 签名密钥和 `DOCKERY_PUBLIC_URL`，再用 `DOCKERY_IMAGE` 固定镜像版本。[Compose 文件](./docker-compose.ghcr.yml) · [.env 示例](./docs/deployment.md#2-快速部署)
 
 ```bash
-export DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
-export REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token'
-export DOCKERY_IMAGE='ghcr.io/bizjs/dockery:0.1.0'   # 钉版本
-
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-首次启动会用 `DOCKERY_ADMIN_PASSWORD` 创建 admin,之后这个环境变量被忽略(改密去 UI 或用 `dockery-api user passwd`)。
+Compose 每次解析配置都要求三个必填变量有值。后端只在用户表为空时使用初始管理员密码。重启和升级时沿用同一个 Registry 签名密钥。
 
 ## 用户与权限管理
 
@@ -108,21 +107,21 @@ docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 
 ### 环境变量
 
-按级别分组：**必须**(否则启动不了)、**常用**(生产几乎都要改)、**其他**(高级透传项)。
-
-**必须**
+**生产 Compose 必填**
 
 | 变量 | 说明 |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | 首次启动的 admin 密码。`/data` 为空时必填,之后忽略。空 DB + 未设 → api 故意 fatal(不随机生成密码,避免日志泄漏)。 |
+| `DOCKERY_ADMIN_PASSWORD` | 初始化管理员的密码，仅在用户表为空时生效。 |
+| `DOCKERY_PUBLIC_URL` | Docker 客户端可达的 HTTPS 基础地址，容器自动追加 `/token`。已设置兼容覆盖项时可省略。 |
+| `REGISTRY_HTTP_SECRET` | 每套部署独立的随机密钥，用于签名 Registry 上传状态。 |
 
-**常用**(生产)
+**其他生产配置**
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。可填写完整 token 地址，例如 `https://registry.example.com/token`。两项均设置时优先使用此值。 |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动的 admin 用户名。users 表为空才生效。 |
-| `DOCKERY_IMAGE` *(仅 compose)* | `ghcr.io/bizjs/dockery:latest` | 固定镜像 tag,例如 `ghcr.io/bizjs/dockery:0.1.0`。 |
+| `DOCKERY_IMAGE` *(仅 Compose)* | `ghcr.io/bizjs/dockery:latest` | 建议固定到已验证的镜像标签或摘要。 |
 
 **其他**(高级)
 

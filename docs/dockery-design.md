@@ -593,7 +593,7 @@ COPY --from=ui-builder /w/apps/web-ui/dist /srv/dockery
 COPY docker/rootfs/ /
 EXPOSE 5000
 VOLUME /data
-ENTRYPOINT ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+ENTRYPOINT ["/usr/local/bin/dockery-entrypoint", "/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD wget -qO- http://127.0.0.1:5000/healthz >/dev/null 2>&1 || exit 1
 ```
@@ -625,12 +625,13 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 |---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动创建的 admin 账号名（users 表为空时才生效） |
 | `DOCKERY_ADMIN_PASSWORD` | _（必填，否则启动 fatal）_ | 首次启动的 admin 密码；也可写在 `config.yaml` 里但不建议 |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution registry 读；docker CLI 拿到 401 后回源 `/token` 用的 URL |
+| `DOCKERY_PUBLIC_URL` | `http://localhost:5001` | Docker 客户端实际访问的 Dockery 地址，容器入口自动追加 `/token` |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。显式设置时优先，Distribution 和 TagGuard 共用该 token 地址。 |
 | `REGISTRY_STORAGE_*` | 透传 | 用户想切 S3 等后端时覆盖 |
 
 **config.yaml（`dockery` 段）**：token TTL、issuer、audience、session TTL/cookie、keystore 路径都从 yaml 读，不走 env。M4 可加 env 覆盖层。
 
-**设计中列过但尚未实现**：`DOCKERY_SESSION_SECRET`（当前 session 用不透明 ID + 内存 Store，无需 HMAC secret）、`DOCKERY_PUBLIC_URL`（realm URL 直接走 `REGISTRY_AUTH_TOKEN_REALM`）、`DOCKERY_TOKEN_TTL`、`DOCKERY_LOG_LEVEL`。
+**设计中列过但尚未实现**：`DOCKERY_SESSION_SECRET`（当前 session 用不透明 ID + 内存 Store，无需 HMAC secret）、`DOCKERY_TOKEN_TTL`、`DOCKERY_LOG_LEVEL`。
 
 ### 10.2 挂载卷
 

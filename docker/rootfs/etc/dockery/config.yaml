@@ -21,7 +21,7 @@ dockery:
     issuer: dockery-api
     audience: dockery
     ttl_seconds: 300
-    public_url: ""       # Caddy forwards the request host
+    public_url: ""       # The container entrypoint sets the shared token endpoint.
   admin:
     username: admin
     # MUST be provided via env DOCKERY_ADMIN_PASSWORD on first container boot.

@@ -43,7 +43,7 @@ make dev DOCKERY_ADMIN_PASSWORD='change-me'   # build the image locally and star
 open http://localhost:5001      # log in as admin / change-me
 ```
 
-`DOCKERY_ADMIN_PASSWORD` only takes effect on first boot against an empty `/data`. Add your own reverse proxy for TLS (M4 will bundle it).
+`DOCKERY_ADMIN_PASSWORD` takes effect when the API creates the initial admin. Terminate production TLS at a reverse proxy. [TLS setup (CN)](./docs/deployment.md#51-tls-终端)
 
 ### Push an image
 
@@ -55,7 +55,7 @@ docker push localhost:5001/demo/hello:1
 
 ## Run in production
 
-Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:5001` (or your host) in `insecure-registries`.
+Deploy the prebuilt image and pin a tested tag or digest. The built-in Caddy serves HTTP. The examples bind its port to the host's loopback address so a reverse proxy on the same host can terminate TLS. [Image repository](https://github.com/bizjs/Dockery/pkgs/container/dockery) · [TLS setup (CN)](./docs/deployment.md#51-tls-终端)
 
 ### Option A — `docker run`
 
@@ -63,29 +63,28 @@ Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/D
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 127.0.0.1:5001:5000 \
   -v /srv/dockery:/data \
-  -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
-  -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
-  ghcr.io/bizjs/dockery:0.1.0
+  -e DOCKERY_ADMIN_PASSWORD \
+  -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
+  -e REGISTRY_HTTP_SECRET \
+  'ghcr.io/bizjs/dockery:<version>'
 ```
+
+Export `DOCKERY_ADMIN_PASSWORD` and `REGISTRY_HTTP_SECRET` before running the command. Use your hostname and an image tag that supports `DOCKERY_PUBLIC_URL`. [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
 
 `-v /srv/dockery:/data` bind-mounts a host directory — recommended in production for easy backup. A named volume (`-v dockery-data:/data`) is fine for a quick try. See [Storage](#storage--data-common).
 
 ### Option B — `docker compose`
 
-Use [`docker-compose.ghcr.yml`](./docker-compose.ghcr.yml) from this repo:
+Create a `.env` file next to `docker-compose.ghcr.yml` with the admin password, registry signing secret, and `DOCKERY_PUBLIC_URL`. Pin the image with `DOCKERY_IMAGE`. [Compose file](./docker-compose.ghcr.yml) · [Example .env (CN)](./docs/deployment.md#2-快速部署)
 
 ```bash
-export DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
-export REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token'
-export DOCKERY_IMAGE='ghcr.io/bizjs/dockery:0.1.0'   # pin a version
-
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSWORD` (change it via the UI or `dockery-api user passwd`).
+Compose requires all three variables whenever it reads the file. The API uses the initial admin password only when the users table is empty. Reuse the registry signing secret across restarts and upgrades.
 
 ## User & permission management
 
@@ -108,21 +107,21 @@ Admins can switch **Settings → Registry → Tag overwrite protection** at runt
 
 ### Environment
 
-Grouped by tier: **required** to boot, **common** to set in production, and **other** advanced passthroughs.
-
-**Required**
+**Required by the production Compose file**
 
 | Variable | Notes |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | First-boot admin password. Required while `/data` is empty; ignored after the first admin exists. Unset + empty DB → api fatals intentionally (no random password generated, avoids leaking via logs). |
+| `DOCKERY_ADMIN_PASSWORD` | Initial admin password. The API uses it when the users table is empty. |
+| `DOCKERY_PUBLIC_URL` | Public HTTPS base URL that Docker clients can reach. Dockery appends `/token`. Optional when the legacy override is set. |
+| `REGISTRY_HTTP_SECRET` | Random secret unique to the deployment, used to sign registry upload state. |
 
-**Common** (production)
+**Other production settings**
 
 | Variable | Default | Notes |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
+| `REGISTRY_AUTH_TOKEN_REALM` | Derived from `DOCKERY_PUBLIC_URL` | Legacy override for a full token URL, such as `https://registry.example.com/token`. Takes precedence when set. |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | First-boot admin username. Only used when the users table is empty. |
-| `DOCKERY_IMAGE` *(compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a concrete tag, e.g. `ghcr.io/bizjs/dockery:0.1.0`. |
+| `DOCKERY_IMAGE` *(Compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a tested tag or digest. |
 
 **Other** (advanced)
 

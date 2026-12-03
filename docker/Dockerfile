@@ -66,7 +66,7 @@ COPY --from=caddy-src /usr/bin/caddy /usr/local/bin/caddy
 # Static UI
 COPY --from=ui-builder /w/apps/web-ui/dist /srv/dockery
 
-# Supervisord, Caddy, registry, and dockery-api configs.
+# Entrypoint and service configurations.
 COPY docker/rootfs/ /
 
 # Single public port: Caddy fronts UI, /api/*, /token, /v2/*
@@ -89,4 +89,4 @@ ENV OTEL_SDK_DISABLED=true
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD wget -qO- http://127.0.0.1:5000/healthz >/dev/null 2>&1 || exit 1
 
-ENTRYPOINT ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+ENTRYPOINT ["/usr/local/bin/dockery-entrypoint", "/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]

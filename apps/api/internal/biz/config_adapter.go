@@ -56,6 +56,9 @@ func NewRegistryAuthRealm(c *conf.Dockery) RegistryAuthRealm {
 	if realm := strings.TrimSpace(os.Getenv("REGISTRY_AUTH_TOKEN_REALM")); realm != "" {
 		return RegistryAuthRealm(realm)
 	}
+	if publicURL := strings.TrimRight(strings.TrimSpace(os.Getenv("DOCKERY_PUBLIC_URL")), "/"); publicURL != "" {
+		return RegistryAuthRealm(publicURL + "/token")
+	}
 	if publicURL := strings.TrimRight(strings.TrimSpace(c.Token.PublicURL), "/"); publicURL != "" {
 		return RegistryAuthRealm(publicURL + "/token")
 	}
