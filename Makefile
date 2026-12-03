@@ -37,6 +37,17 @@ dev-down:
 dev-reset:
 	$(COMPOSE_DEV) down -v
 
+.PHONY: test-integration
+# test the real API binary with temporary SQLite and a fixture Registry
+test-integration:
+	cd tests && go test ./integration -count=1
+
+.PHONY: test-e2e
+# build and test a standalone Dockery image with Docker CLI and Chromium
+test-e2e:
+	docker build -f docker/Dockerfile --build-arg APP_VERSION=e2e -t dockery:test-e2e .
+	cd tests && DOCKERY_E2E_IMAGE=dockery:test-e2e go test ./e2e -count=1 -v -timeout=10m
+
 # show help
 help:
 	@echo ''

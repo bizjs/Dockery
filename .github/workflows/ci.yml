@@ -61,9 +61,42 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/api/go.mod
-          cache-dependency-path: apps/api/go.sum
+          cache-dependency-path: |
+            apps/api/go.sum
+            tests/go.sum
 
       - run: go build ./...
       - run: go vet ./...
       # `make test` runs the suite minus the ent-generated package.
       - run: make test
+      - run: make test-integration
+        working-directory: .
+
+  e2e:
+    name: Dockery image · Docker CLI / Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tests/go.mod
+          cache: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: tests/e2e/package.json
+          standalone: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: tests/e2e/pnpm-lock.yaml
+      - run: pnpm --dir tests/e2e install --frozen-lockfile
+      - run: pnpm --dir tests/e2e exec playwright install --with-deps chromium
+      - run: make test-e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-browser-results
+          path: tests/e2e/test-results
+          if-no-files-found: ignore

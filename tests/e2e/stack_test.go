@@ -1,0 +1,209 @@
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"dockery-tests/testkit"
+)
+
+const repo = "org/team/app"
+
+type dockerCLI struct {
+	env []string
+}
+
+func (d dockerCLI) run(t testing.TB, input string, args ...string) (string, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = d.env
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (d dockerCLI) must(t testing.TB, input string, args ...string) string {
+	t.Helper()
+	out, err := d.run(t, input, args...)
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func (d dockerCLI) isolated(t *testing.T, host string) dockerCLI {
+	t.Helper()
+	return dockerCLI{env: append(os.Environ(), "DOCKER_CONFIG="+t.TempDir(), "DOCKER_CONTEXT=", "DOCKER_HOST="+host)}
+}
+
+func dockerEndpoint(t *testing.T, docker dockerCLI) string {
+	t.Helper()
+	if host := os.Getenv("DOCKER_HOST"); host != "" && os.Getenv("DOCKER_CONTEXT") == "" {
+		return host
+	}
+	return docker.must(t, "", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+}
+
+func TestDockeryStack(t *testing.T) {
+	docker := dockerCLI{}
+	image := os.Getenv("DOCKERY_E2E_IMAGE")
+	if image == "" {
+		image = "dockery:test-e2e"
+	}
+	docker.must(t, "", "image", "inspect", "--format", "{{.Id}}", image)
+	address := testkit.LoopbackAddress(t)
+	baseURL := "http://" + address
+	container := fmt.Sprintf("dockery-e2e-%d-%s", os.Getpid(), strings.TrimPrefix(address, "127.0.0.1:"))
+	docker.must(t, "", "run", "--detach", "--name", container, "--publish", address+":5000",
+		"--env", "DOCKERY_ADMIN_USERNAME=admin", "--env", "DOCKERY_ADMIN_PASSWORD="+testkit.AdminPassword,
+		"--env", "DOCKERY_PUBLIC_URL="+baseURL, image)
+	t.Cleanup(func() {
+		if t.Failed() {
+			out, _ := docker.run(t, "", "logs", "--tail", "40", container)
+			t.Logf("Dockery container logs:\n%s", out)
+		}
+		if out, err := docker.run(t, "", "rm", "-f", "-v", container); err != nil {
+			t.Errorf("remove test container: %v\n%s", err, out)
+		}
+	})
+	waitForStack(t, baseURL)
+	admin := testkit.NewClient(t, baseURL)
+	challenge := admin.Send(t, "GET", "/v2/", nil, nil, 401)
+	testkit.RequireContains(t, challenge.Header.Get("WWW-Authenticate"), `realm="`+baseURL+`/token"`)
+	admin.Send(t, "POST", "/api/internal/registry-events", nil, nil, 404)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+
+	endpoint := dockerEndpoint(t, docker)
+	adminCLI := docker.isolated(t, endpoint)
+	t.Cleanup(func() {
+		for _, tag := range []string{"1.0.0", "2.0.0", "view-denied"} {
+			_, _ = docker.run(t, "", "image", "rm", address+"/"+repo+":"+tag)
+		}
+	})
+	if !t.Run("DockerClientRegistryAndTagGuard", func(t *testing.T) {
+		testRegistry(t, docker, adminCLI, admin, address, endpoint)
+	}) {
+		return // The browser flow needs the images seeded by the Docker client.
+	}
+	t.Run("BrowserWorkflows", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test")
+		cmd.Env = append(os.Environ(), "DOCKERY_E2E_URL="+baseURL, "DOCKERY_TEST_ADMIN_PASSWORD="+testkit.AdminPassword,
+			"DOCKERY_TEST_REPOSITORY="+repo, "DOCKERY_TEST_USER_PASSWORD="+testkit.UserPassword)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("Playwright: %v\n%s", err, out)
+		}
+		t.Logf("Playwright:\n%s", out)
+	})
+	t.Run("RestartPreservesRegistrySecretAndData", func(t *testing.T) {
+		secretBefore := registrySecret(t, docker, container)
+		docker.must(t, "", "restart", container)
+		waitForStack(t, baseURL)
+		if secretBefore != registrySecret(t, docker, container) {
+			t.Fatal("registry HTTP secret changed on restart")
+		}
+		restarted := testkit.NewClient(t, baseURL)
+		testkit.Login(t, restarted, "admin", testkit.AdminPassword)
+		policy := testkit.Data[struct {
+			Protection bool `json:"prevent_tag_overwrite"`
+		}](t, restarted.Send(t, "GET", "/api/admin/registry-policy", nil, nil, 200))
+		if !policy.Protection {
+			t.Fatal("tag protection did not persist across restart")
+		}
+		adminCLI.must(t, "", "pull", address+"/"+repo+":1.0.0")
+	})
+}
+
+func waitForStack(t *testing.T, baseURL string) {
+	t.Helper()
+	testkit.Await(t, 60*time.Second, "API and Distribution through Caddy", func() bool {
+		return testkit.Ready(baseURL, "/readyz", 200) && testkit.Ready(baseURL, "/v2/", 401)
+	})
+}
+
+func testRegistry(t *testing.T, docker, adminCLI dockerCLI, admin testkit.Client, address, endpoint string) {
+	t.Helper()
+	ref := address + "/" + repo
+	first, second, deniedRef := ref+":1.0.0", ref+":2.0.0", ref+":view-denied"
+	adminCLI.must(t, testkit.AdminPassword+"\n", "login", address, "--username", "admin", "--password-stdin")
+	buildImage(t, docker, first, "fixture version 1\n")
+	buildImage(t, docker, second, "fixture version 2\n")
+	adminCLI.must(t, "", "push", first)
+	adminCLI.must(t, "", "push", second)
+	waitForCatalog(t, admin, "two published tags", func(item testkit.CatalogItem) bool {
+		return item.TagCount == 2 && item.Tag == "2.0.0"
+	})
+
+	base := "/api/registry/" + repo + "/manifests/"
+	digest := admin.Send(t, "GET", base+"1.0.0", nil, nil, 200).Header.Get("Docker-Content-Digest")
+	if !strings.HasPrefix(digest, "sha256:") {
+		t.Fatalf("invalid digest for original tag: %q", digest)
+	}
+	admin.Send(t, "PATCH", "/api/admin/registry-policy", map[string]any{
+		"version": 0, "prevent_tag_overwrite": true,
+	}, nil, 200)
+	adminCLI.must(t, "", "push", first) // Same digest can be sent again.
+	docker.must(t, "", "tag", second, first)
+	out, err := adminCLI.run(t, "", "push", first)
+	if err == nil {
+		t.Fatalf("TagGuard allowed replacing an existing tag: %s", out)
+	}
+	testkit.RequireContains(t, strings.ToLower(out), "tag is immutable")
+
+	reader := testkit.CreateUser(t, admin, "cli-reader", "view")
+	admin.Send(t, "POST", fmt.Sprintf("/api/users/%d/permissions", reader.ID), map[string][]string{"repo_patterns": {repo}}, nil, 200)
+	readerCLI := docker.isolated(t, endpoint)
+	readerCLI.must(t, testkit.UserPassword+"\n", "login", address, "--username", reader.Username, "--password-stdin")
+	docker.must(t, "", "image", "rm", first)
+	pulled := readerCLI.must(t, "", "pull", first)
+	testkit.RequireContains(t, pulled, "Digest: "+digest)
+	docker.must(t, "", "tag", second, deniedRef)
+	out, err = readerCLI.run(t, "", "push", deniedRef)
+	if err == nil {
+		t.Fatalf("read-only user pushed a tag: %s", out)
+	}
+	if lower := strings.ToLower(out); !strings.Contains(lower, "denied") && !strings.Contains(lower, "insufficient_scope") {
+		t.Fatalf("expected push authorization failure, got %s", out)
+	}
+	waitForCatalog(t, admin, "pull count from Distribution callback", func(item testkit.CatalogItem) bool { return item.Pulls > 0 })
+}
+
+func waitForCatalog(t *testing.T, c testkit.Client, description string, matches func(testkit.CatalogItem) bool) {
+	t.Helper()
+	testkit.Await(t, 20*time.Second, description, func() bool {
+		for _, item := range testkit.Catalog(t, c) {
+			if item.Repo == repo && matches(item) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func buildImage(t *testing.T, docker dockerCLI, tag, payload string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "payload"), []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	docker.must(t, "FROM scratch\nCOPY payload /payload\n", "build", "--provenance=false", "--sbom=false", "-t", tag, "-f", "-", dir)
+}
+
+func registrySecret(t *testing.T, docker dockerCLI, container string) string {
+	t.Helper()
+	secret := docker.must(t, "", "exec", container, "cat", "/data/config/registry-secret")
+	if len(secret) != 64 {
+		t.Fatal("expected a generated 64-character registry HTTP secret")
+	}
+	return secret
+}
