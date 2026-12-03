@@ -114,7 +114,7 @@ Caddy 最后启动，在容器的 `:5000` 提供统一 HTTP 入口。生产 Comp
 
 容器内位置:`/etc/dockery/config.yaml`(由 `docker/rootfs/etc/dockery/config.yaml` 烘焙到镜像里)。
 
-配置中的字符串可以用 `${key}` 或 `${key:default}` 引用合并后的配置键，例如 `${paths.db_name}`。引用缺失且没有默认值，或遇到循环引用时，API 会在打开数据库前停止启动。
+YAML 配置直接填写实际值。升级前，把自定义配置中的 `${key}` 或 `${key:default}` 替换成原先解析出的值。SQLite 连接串、签名密钥、JWKS 或 Webhook 密钥的路径中如果还留有占位符，API 会在打开存储前报错并指出对应的字段。
 
 **覆盖方式**:挂你自己的 config.yaml 到容器:
 

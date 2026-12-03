@@ -63,6 +63,6 @@ dockery:
 
 Pass a YAML file or a config directory to `-conf`. Directory files are loaded in filename order. The image uses `/etc/dockery/config.yaml`, stores persistent files under `/data`, and binds to `127.0.0.1:3001`.
 
-String values can reference merged configuration keys with `${key}` or `${key:default}`. A missing key without a fallback or a circular reference stops startup before storage is opened.
+Set literal values in the config files. When upgrading a config that uses `${key}` or `${key:default}`, replace the placeholders with their resolved values. A placeholder in the SQLite source or a key or secret file path stops startup before storage is opened.
 
 Web API requests that bind a body accept up to 1 MiB and return HTTP 413 above that limit. Registry callbacks and manifest uploads enforce their own limits.
