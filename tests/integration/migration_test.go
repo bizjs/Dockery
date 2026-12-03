@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"dockery-tests/testkit"
@@ -33,12 +32,7 @@ type persistedSetting struct {
 
 func TestStartupMigratesLegacySQLiteDatabase(t *testing.T) {
 	f := newFixture(t, noUpstream)
-	path := filepath.Join(f.dir, "dockery.db")
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db := f.openDB(t)
 	ctx := t.Context()
 	if _, err := db.ExecContext(ctx, preSystemSettingsSQL); err != nil {
 		t.Fatalf("create historical fixture: %v", err)
@@ -77,7 +71,7 @@ func TestStartupMigratesLegacySQLiteDatabase(t *testing.T) {
 	}
 
 	const insert = "INSERT INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)"
-	_, err = db.ExecContext(ctx, insert, preventOverwriteKey, "true")
+	_, err := db.ExecContext(ctx, insert, preventOverwriteKey, "true")
 	assertSQLiteConstraint(t, err, sqlite3.SQLITE_CONSTRAINT_UNIQUE)
 	if _, err := db.ExecContext(ctx, insert, "registry.example_future_setting", `{"enabled":true}`); err != nil {
 		t.Fatalf("distinct setting key should be accepted: %v", err)

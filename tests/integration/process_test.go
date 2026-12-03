@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -43,6 +44,7 @@ func runTests(m *testing.M) int {
 type fixture struct {
 	dir     string
 	address string
+	env     []string
 }
 
 func newFixture(t *testing.T, upstream string) fixture {
@@ -98,7 +100,18 @@ func (f fixture) command(ctx context.Context, password string, args ...string) *
 	cmd.Dir = f.dir
 	cmd.Env = append(os.Environ(), "DOCKERY_ADMIN_USERNAME=admin", "DOCKERY_ADMIN_PASSWORD="+password,
 		"REGISTRY_AUTH_TOKEN_REALM=", "DOCKERY_PUBLIC_URL=http://"+f.address)
+	cmd.Env = append(cmd.Env, f.env...)
 	return cmd
+}
+
+func (f fixture) openDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.dir, "dockery.db")+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
 }
 
 func (f fixture) start(t *testing.T, password string) func() {

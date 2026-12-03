@@ -2,10 +2,12 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,13 +28,21 @@ const configDigest = "sha256:333333333333333333333333333333333333333333333333333
 
 // registryFixture speaks just the upstream Distribution HTTP protocol used by the API.
 type registryFixture struct {
-	mu          sync.Mutex
-	tags        map[string]map[string]string
-	deleteDelay time.Duration
-	deleted     bool
+	mu           sync.Mutex
+	tags         map[string]map[string]string
+	deleteDelay  time.Duration
+	deleted      bool
+	pageSize     int
+	blockCatalog bool
+	reads        map[string]int
+	beforeTags   func(*http.Request)
+	tagsFailures map[string]bool
 }
 
 func (r *registryFixture) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if r.beforeTags != nil && strings.HasSuffix(req.URL.Path, "/tags/list") {
+		r.beforeTags(req)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if req.Header.Get("Authorization") == "" {
@@ -40,7 +50,22 @@ func (r *registryFixture) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if req.URL.Path == "/v2/_catalog" {
-		writeJSON(w, map[string]any{"repositories": slices.Sorted(maps.Keys(r.tags))})
+		if r.blockCatalog {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		repos := slices.Sorted(maps.Keys(r.tags))
+		if r.pageSize > 0 {
+			cursor := req.URL.Query().Get("last")
+			for len(repos) > 0 && repos[0] <= cursor {
+				repos = repos[1:]
+			}
+			if len(repos) > r.pageSize {
+				repos = repos[:r.pageSize]
+				w.Header().Set("Link", fmt.Sprintf(`</v2/_catalog?last=%s>; rel="next"`, url.QueryEscape(repos[len(repos)-1])))
+			}
+		}
+		writeJSON(w, map[string]any{"repositories": repos})
 		return
 	}
 	for name, tags := range r.tags {
@@ -49,6 +74,13 @@ func (r *registryFixture) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			continue
 		}
 		if path == "tags/list" {
+			if r.reads != nil {
+				r.reads[name]++
+			}
+			if r.tagsFailures[name] {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			if r.deleted {
 				time.Sleep(r.deleteDelay)
 			}

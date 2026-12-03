@@ -128,32 +128,39 @@ func manifestHeaders(credential string) http.Header {
 	return headers
 }
 
-type putResult struct {
+type asyncResult struct {
 	response testkit.Response
 	err      error
 }
 
-func startManifestPut(t *testing.T, api testkit.Client, credential, reference string, body []byte) (<-chan struct{}, <-chan putResult) {
+func startManifestPut(t *testing.T, api testkit.Client, credential, reference string, body []byte) (<-chan struct{}, <-chan asyncResult) {
+	t.Helper()
+	return startRequest(t, api, http.MethodPut, manifestPath+reference, body, manifestHeaders(credential))
+}
+
+func startRequest(t *testing.T, api testkit.Client, method, path string, body []byte, headers http.Header) (<-chan struct{}, <-chan asyncResult) {
 	t.Helper()
 	sent := make(chan struct{})
-	completed := make(chan putResult, 1)
+	completed := make(chan asyncResult, 1)
 	notifySent := sync.OnceFunc(func() { close(sent) })
 	trace := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { notifySent() }}
 	ctx := httptrace.WithClientTrace(t.Context(), trace)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, api.BaseURL+manifestPath+reference, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, api.BaseURL+path, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = manifestHeaders(credential)
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
 	go func() {
 		resp, err := api.HTTP.Do(req)
 		if err != nil {
-			completed <- putResult{err: err}
+			completed <- asyncResult{err: err}
 			return
 		}
 		defer resp.Body.Close()
 		raw, err := io.ReadAll(resp.Body)
-		completed <- putResult{response: testkit.Response{Status: resp.StatusCode, Header: resp.Header, Body: raw}, err: err}
+		completed <- asyncResult{response: testkit.Response{Status: resp.StatusCode, Header: resp.Header, Body: raw}, err: err}
 	}()
 	return sent, completed
 }
@@ -170,11 +177,11 @@ func awaitSignal[T any](t *testing.T, signal <-chan T, description string) T {
 	}
 }
 
-func assertPutResult(t *testing.T, completed <-chan putResult, want int) testkit.Response {
+func assertAsyncResult(t *testing.T, completed <-chan asyncResult, want int) testkit.Response {
 	t.Helper()
-	result := awaitSignal(t, completed, "manifest PUT response")
+	result := awaitSignal(t, completed, "HTTP response")
 	if result.err != nil || result.response.Status != want {
-		t.Fatalf("manifest PUT: got HTTP %d, want %d; body=%s err=%v", result.response.Status, want, result.response.Body, result.err)
+		t.Fatalf("got HTTP %d, want %d; body=%s err=%v", result.response.Status, want, result.response.Body, result.err)
 	}
 	return result.response
 }
@@ -223,8 +230,8 @@ func TestTagGuardSerializesWritesToTheSameTag(t *testing.T) {
 				}
 			}
 			unblock()
-			assertPutResult(t, firstDone, tc.wantFirst)
-			second := assertPutResult(t, secondDone, tc.wantSecond)
+			assertAsyncResult(t, firstDone, tc.wantFirst)
+			second := assertAsyncResult(t, secondDone, tc.wantSecond)
 			if tc.wantSecond == http.StatusConflict {
 				assertDockerError(t, second, "DENIED")
 			}
@@ -258,8 +265,8 @@ func TestTagGuardAllowsWritesToDifferentTagsAtTheSameTime(t *testing.T) {
 		t.Fatalf("expected concurrent upstream writes for distinct tags, got %s twice", pathA)
 	}
 	unblock()
-	assertPutResult(t, first, http.StatusCreated)
-	assertPutResult(t, second, http.StatusCreated)
+	assertAsyncResult(t, first, http.StatusCreated)
+	assertAsyncResult(t, second, http.StatusCreated)
 }
 
 func TestTagGuardCrossedMultiTagWritesComplete(t *testing.T) {
@@ -269,8 +276,8 @@ func TestTagGuardCrossedMultiTagWritesComplete(t *testing.T) {
 	digest := manifestDigest(body)
 	_, first := startManifestPut(t, api, credential, digest+"?tag=release-a&tag=release-b&tag=release-a", body)
 	_, second := startManifestPut(t, api, credential, digest+"?tag=release-b&tag=release-a", body)
-	assertPutResult(t, first, http.StatusCreated)
-	assertPutResult(t, second, http.StatusCreated)
+	assertAsyncResult(t, first, http.StatusCreated)
+	assertAsyncResult(t, second, http.StatusCreated)
 	heads, puts, tags := registry.state()
 	if heads != 4 || puts != 2 || len(tags) != 2 || tags["release-a"] != digest || tags["release-b"] != digest {
 		t.Fatalf("crossed writes: HEAD=%d PUT=%d tags=%v", heads, puts, tags)

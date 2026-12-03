@@ -1,17 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { signIn } from './session.mjs';
 
 const adminPassword = process.env.DOCKERY_TEST_ADMIN_PASSWORD;
 const userPassword = process.env.DOCKERY_TEST_USER_PASSWORD;
 const repo = process.env.DOCKERY_TEST_REPOSITORY;
-
-async function signIn(page, username, password) {
-  await page.goto('/');
-  await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel('Username').fill(username);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Images' })).toBeVisible();
-}
 
 test('an administrator can grant access and a reader can manage their session and password', async ({ page, browser }) => {
   await signIn(page, 'admin', adminPassword);
@@ -101,12 +93,16 @@ test('an administrator saves a registry exception and sees a completed GC in the
   await signIn(page, 'admin', adminPassword);
   await page.goto('/admin/settings');
   await expect(page.getByRole('switch', { name: 'Tag overwrite protection' })).toBeChecked();
-  await page.getByLabel('Overwrite exceptions').fill('latest');
+  await page.getByLabel('Overwrite exceptions').fill('release-*');
+  await page.getByRole('button', { name: 'Save exceptions' }).click();
+  await expect(page.getByText('Invalid tag name: release-*')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.getByLabel('Overwrite exceptions').fill('nightly, latest, latest');
   await page.getByRole('button', { name: 'Save exceptions' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Save exceptions' }).click();
   await expect(page.getByText('Overwrite exceptions updated.')).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Overwrite exceptions')).toHaveValue('latest');
+  await expect(page.getByLabel('Overwrite exceptions')).toHaveValue('latest, nightly');
 
   await page.goto('/admin/maintenance');
   await page.getByRole('button', { name: 'Run garbage collection' }).click();
