@@ -1,16 +1,11 @@
-import { createBrowserRouter, Navigate, type RouterNavigateOptions, type To } from 'react-router-dom';
+import { Trans } from 'react-i18next';
+import { createBrowserRouter, Navigate, Outlet, type RouterNavigateOptions, type To } from 'react-router';
 
 import { MainLayout } from '@/layouts/main';
 import { AuthGuard } from '@/components/common/AuthGuard';
 import { ErrorPage } from '@/components/common/ErrorPage';
 
-import Catalog from '@/pages/Catalog';
-import TagList from '@/pages/TagList';
 import LoginPage from '@/pages/Login';
-import UsersPage from '@/pages/Admin/Users';
-import MaintenancePage from '@/pages/Admin/Maintenance';
-import AuditPage from '@/pages/Admin/Audit';
-import SettingsPage from '@/pages/Admin/Settings';
 
 export const router = createBrowserRouter([
   {
@@ -25,40 +20,46 @@ export const router = createBrowserRouter([
       </AuthGuard>
     ),
     errorElement: <ErrorPage />,
+    hydrateFallbackElement: (
+      <div className="flex min-h-screen items-center justify-center">
+        <p role="status" className="text-sm text-muted-foreground">
+          <Trans i18nKey="common.loading" />
+        </p>
+      </div>
+    ),
     children: [
-      { index: true, element: <Catalog /> },
-      { path: 'tag-list/:image', element: <TagList /> },
       {
-        path: 'admin/users',
-        element: (
-          <AuthGuard adminOnly>
-            <UsersPage />
-          </AuthGuard>
-        ),
+        index: true,
+        lazy: { Component: async () => (await import('@/pages/Catalog')).default },
       },
       {
-        path: 'admin/settings',
-        element: (
-          <AuthGuard adminOnly>
-            <SettingsPage />
-          </AuthGuard>
-        ),
+        path: 'tag-list/:image',
+        lazy: { Component: async () => (await import('@/pages/TagList')).default },
       },
       {
-        path: 'admin/maintenance',
         element: (
           <AuthGuard adminOnly>
-            <MaintenancePage />
+            <Outlet />
           </AuthGuard>
         ),
-      },
-      {
-        path: 'admin/audit',
-        element: (
-          <AuthGuard adminOnly>
-            <AuditPage />
-          </AuthGuard>
-        ),
+        children: [
+          {
+            path: 'admin/users',
+            lazy: { Component: async () => (await import('@/pages/Admin/Users')).default },
+          },
+          {
+            path: 'admin/settings',
+            lazy: { Component: async () => (await import('@/pages/Admin/Settings')).default },
+          },
+          {
+            path: 'admin/maintenance',
+            lazy: { Component: async () => (await import('@/pages/Admin/Maintenance')).default },
+          },
+          {
+            path: 'admin/audit',
+            lazy: { Component: async () => (await import('@/pages/Admin/Audit')).default },
+          },
+        ],
       },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

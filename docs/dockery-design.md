@@ -177,8 +177,8 @@ docker/rootfs/
 |---|---|---|
 | 前端框架 | React 19 + TypeScript | 现有 web-ui 保留 |
 | 前端样式 | Tailwind CSS v4 + shadcn/ui | 现有 |
-| 前端状态 | 自研 Valtio ViewModel (`src/lib/viewmodel/`) | 现有，保留 |
-| 前端构建 | Vite (rolldown-vite) | 现有 |
+| 前端状态 | `bizify` ViewModel | 现有 |
+| 前端构建 | Vite 8（Rolldown） | 现有 |
 | 前端路由 | React Router v7 | 现有 |
 | 前后端类型同步 | `openapi.yaml` → `openapi-typescript` | Kratos 生成 → 前端消费 |
 | 后端语言 | Go 1.25+ | 单静态二进制 |
@@ -557,13 +557,17 @@ dockery-api 自己对 `/v2/` 的所有调用都走 `internal/util/registryfetch.
 
 ```dockerfile
 # ============ Stage 1: build web-ui ============
-FROM node:24-alpine AS ui-builder
-WORKDIR /w
-RUN npm install -g pnpm@9
-COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml ./apps/web-ui/
-RUN cd apps/web-ui && pnpm install --frozen-lockfile
-COPY apps/web-ui ./apps/web-ui
-RUN cd apps/web-ui && pnpm run build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-builder
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
+WORKDIR /w/apps/web-ui
+COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml apps/web-ui/pnpm-workspace.yaml ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+    && pnpm install --frozen-lockfile
+COPY apps/web-ui/index.html apps/web-ui/tsconfig*.json apps/web-ui/vite.config.ts apps/web-ui/vitest.config.ts ./
+COPY apps/web-ui/public ./public
+COPY apps/web-ui/src ./src
+RUN pnpm run build
 
 # ============ Stage 2: build dockery-api ============
 FROM golang:1.25-alpine AS api-builder
@@ -591,7 +595,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 ```
 
 说明：
-- 当前未使用 pnpm workspace，Stage 1 直接在 `apps/web-ui/` 里装依赖；
+- Stage 1 在 `apps/web-ui/` 安装依赖，和 CI 共用该目录的 pnpm 版本声明与安装配置。
 - Stage 2 入口是 `./cmd/api`（不是设计最初写的 `./cmd/dockery-api`）；
 - runtime 装 `supervisor` 而非 `s6-overlay`（详见 §9.2）。
 

@@ -1,6 +1,6 @@
 import { Trans, useTranslation } from 'react-i18next';
 import { type ReactNode, useEffect } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router';
 
 import { currentUserViewModel } from '@/hooks/use-current-user';
 

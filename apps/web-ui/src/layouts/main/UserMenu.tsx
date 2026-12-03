@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { LogOut, User as UserIcon, Users as UsersIcon, Key, Wrench, ScrollText, Settings } from 'lucide-react';
 
@@ -60,7 +60,7 @@ export function UserMenu() {
     setPwOpen(true);
   }
 
-  async function submitPwChange(e: React.FormEvent) {
+  async function submitPwChange(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (newPw.length < 8) {
       setPwError('tooShort');

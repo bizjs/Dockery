@@ -6,14 +6,13 @@ WORKDIR /app
 # Copy package files
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
-# Install pnpm
-RUN npm install -g pnpm
-
-# Install dependencies
-RUN pnpm install --frozen-lockfile
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+    && pnpm install --frozen-lockfile
 
 # Copy source code
-COPY . .
+COPY index.html tsconfig*.json vite.config.ts vitest.config.ts ./
+COPY public ./public
+COPY src ./src
 
 # Build the application
 RUN pnpm run build
@@ -27,8 +26,9 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 # Copy nginx configuration template
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 
-# Set default environment variable
-ENV REGISTRY_URL=http://registry:5000
+# Default to the all-in-one Dockery service on the Docker network.
+ENV DOCKERY_API_URL=http://dockery:5000 \
+    REGISTRY_URL=http://dockery:5000
 
 EXPOSE 80
 

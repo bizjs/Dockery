@@ -1,4 +1,29 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* Keep the CSS variable shorthand used by downloaded shadcn components working in Tailwind v4. */
+@source not inline("max-h-[--radix-select-content-available-height]");
+@source not inline("origin-[--radix-select-content-transform-origin]");
+@source not inline("origin-[--radix-dropdown-menu-content-transform-origin]");
+@source not inline("origin-[--radix-popover-content-transform-origin]");
+
+@layer utilities {
+  .max-h-\[--radix-select-content-available-height\] {
+    max-height: var(--radix-select-content-available-height);
+  }
+
+  .origin-\[--radix-select-content-transform-origin\] {
+    transform-origin: var(--radix-select-content-transform-origin);
+  }
+
+  .origin-\[--radix-dropdown-menu-content-transform-origin\] {
+    transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+  }
+
+  .origin-\[--radix-popover-content-transform-origin\] {
+    transform-origin: var(--radix-popover-content-transform-origin);
+  }
+}
 
 @custom-variant dark (&:is(.dark *));
 

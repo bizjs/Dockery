@@ -1,6 +1,6 @@
 import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useMemo } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router';
 import { useViewModel } from 'bizify';
 import { TagListViewModel } from './view-model';
 import { TagTable } from './TagTable';

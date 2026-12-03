@@ -20,7 +20,7 @@ import {
   Package,
   RefreshCw,
 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { copyText } from '@bizjs/biz-utils';
 import { toast } from 'sonner';
 

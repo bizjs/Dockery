@@ -20,13 +20,14 @@ ARG APP_VERSION
 ENV APP_VERSION=${APP_VERSION}
 RUN test -n "$APP_VERSION" || ( \
     echo "ERROR: --build-arg APP_VERSION=<version> is required" >&2 && exit 1 )
-WORKDIR /w
-RUN npm install -g pnpm@9
-# Copy only manifest files first for better caching.
-COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml ./apps/web-ui/
-RUN cd apps/web-ui && pnpm install --frozen-lockfile
-COPY apps/web-ui ./apps/web-ui
-RUN cd apps/web-ui && pnpm run build
+WORKDIR /w/apps/web-ui
+COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml apps/web-ui/pnpm-workspace.yaml ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+    && pnpm install --frozen-lockfile
+COPY apps/web-ui/index.html apps/web-ui/tsconfig*.json apps/web-ui/vite.config.ts apps/web-ui/vitest.config.ts ./
+COPY apps/web-ui/public ./public
+COPY apps/web-ui/src ./src
+RUN pnpm run build
 
 # ============ Stage 2: api build ============
 # --platform=$BUILDPLATFORM + GOARCH=$TARGETARCH: cross-compile on the

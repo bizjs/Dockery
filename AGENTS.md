@@ -6,7 +6,7 @@ Guidance for Claude Code working in this repository.
 
 ## Repository layout
 
-- `apps/web-ui/` — React 19 + TypeScript SPA (Vite / rolldown-vite, Tailwind v4, shadcn/ui, React Router v7). All browser code lives here.
+- `apps/web-ui/` — React 19 + TypeScript SPA (Vite 8, Tailwind v4, shadcn/ui, React Router v7). All browser code lives here.
 - `apps/api/` — Go 1.25 + Kratos v2 + [kratoscarf](https://github.com/bizjs/kratoscarf) backend. Single static binary (`dockery-api`). ent ORM on SQLite (`modernc.org/sqlite`, no CGO).
 - `docker/` — `Dockerfile` (four-stage: ui-builder / api-builder / registry-src / runtime) and `rootfs/` (nginx, supervisord, registry `config.yml`, api `config.yaml` dropped into the container image).
 - `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:5001` → container `:5000`, dev-isolated `dockery-dev-data` volume.
@@ -101,7 +101,7 @@ Three roles in the `users` table; `users.role` alone dictates actions (no per-ro
 - `services/auth.service.ts`, `services/user.service.ts` — thin `api.*` wrappers over the Go backend.
 - `services/api.ts` — fetch wrapper with kratoscarf envelope `{code, message, data}` unwrap + `ApiError`.
 - `hooks/use-current-user.ts` — singleton `CurrentUserViewModel`; `/me` bootstrap, login/logout mutate state; `AuthGuard` and `UserMenu` observe it.
-- `lib/viewmodel/` — Valtio-based OOP state (see its `README.md`). Each page has `index.tsx` + `view-model.ts`.
+- `bizify` supplies the ViewModel base and hooks. Pages pair `index.tsx` with `view-model.ts`.
 
 ### Backend structure (`apps/api/internal/`)
 
@@ -117,7 +117,7 @@ Three roles in the `users` table; `users.role` alone dictates actions (no per-ro
 
 ### UI conventions
 
-shadcn/ui in `components/ui/` (added via `pnpm ui`). Tailwind v4 via `@tailwindcss/vite` (no `tailwind.config.js`). Path alias `@/` → `src/`. React 19 + `babel-plugin-react-compiler` on. Bundler is `rolldown-vite` (pnpm override).
+Generated shadcn/ui components live in `components/ui/` (added via `pnpm ui`). Tailwind v4 compatibility styles live in `src/index.css`. Path alias `@/` → `src/`. Vite 8 uses Rolldown.
 
 ## Environment variables
 

@@ -4,19 +4,21 @@ React 19 + TypeScript SPA for [Dockery](../../). Browses and manages images serv
 
 ## Tech stack
 
-- React 19 + `babel-plugin-react-compiler`
+- React 19
 - TypeScript
-- Vite (via `rolldown-vite`) + Tailwind v4 (`@tailwindcss/vite`, no `tailwind.config.js`)
+- Vite 8 (Rolldown) + Tailwind v4 via `@tailwindcss/vite`
 - shadcn/ui components (`components/ui/`, add via `pnpm ui`)
 - React Router v7 (`createBrowserRouter`)
 - Vitest (jsdom)
-- Custom Valtio-based ViewModel layer (`src/lib/viewmodel/`)
+- ViewModels provided by `bizify`
 
 ## Scripts
 
+Use Node.js 26 and the pnpm version pinned in `package.json`.
+
 ```bash
 pnpm install
-pnpm dev              # :5173; proxies /api /token → :5001, /v2 → :5000
+pnpm dev              # :5173; proxies /api, /token, and /v2 to :5001
 pnpm build            # tsc -b && vite build
 pnpm lint
 pnpm test
@@ -29,7 +31,7 @@ pnpm ui               # shadcn CLI (add/refresh components)
 ```
 src/
 ├── main.tsx           entry
-├── router.tsx         /login, /, /tag-list/:image, /admin/users
+├── router.tsx         login and lazy-loaded authenticated routes
 ├── pages/
 │   ├── Login/         username + password → session cookie
 │   ├── Catalog/       repo list (filtered server-side by user permissions)
@@ -46,24 +48,26 @@ src/
 │   └── registry.service.ts  /api/registry/*  (ONE entry point for image data)
 ├── hooks/
 │   └── use-current-user.ts  singleton CurrentUserViewModel
-└── lib/viewmodel/     Valtio-based OOP state (see its README)
+└── lib/               shared theme, error, and utility code
 ```
 
 ## Authentication flow
 
-1. First render: `CurrentUserViewModel.$onMounted` → `GET /api/auth/me`. 401 → `AuthGuard` redirects to `/login`.
+1. `AuthGuard` calls `CurrentUserViewModel.bootstrap()`, which loads `GET /api/auth/me`. A 401 redirects to `/login`.
 2. `/login` submits to `/api/auth/login`; dockery-api sets the HttpOnly `dockery_session` cookie.
 3. Subsequent `fetch`s carry the cookie; `ApiError` with `status === 401` re-triggers the redirect.
 4. Logout calls `/api/auth/logout`, clears the in-memory session, then navigates to `/login`.
 
-`AuthGuard` accepts `adminOnly` to gate the `/admin/users` route.
+`AuthGuard` accepts `adminOnly` to gate the admin routes.
 
 ## Configuration
 
 Registry requests use same-origin `/api/registry/*` URLs. The Vite development server forwards `/api` to `http://localhost:5001`. Set `APP_VERSION` at build time to control the version displayed in the footer. Local builds default to `dev`.
 
+The standalone UI image expects an all-in-one Dockery service at `http://dockery:5000` on its Docker network. Set `DOCKERY_API_URL` for the `/api/` and `/token` upstream, and `REGISTRY_URL` for the `/v2/` upstream when using a different address.
+
 ## Notes for contributors
 
-- **Adding a page**: create `pages/YourPage/{index.tsx,view-model.ts}`, extend `BaseViewModel<State>`, wire in `router.tsx`.
+- **Adding a page**: create `pages/YourPage/{index.tsx,view-model.ts}`, extend `ViewModelBase` from `bizify`, and add the route in `router.tsx`.
 - **Registry calls**: always add methods to `services/registry.service.ts`; never call `fetch('/v2/…')` directly — the backend will refuse.
 - **Role gating**: read from `currentUserViewModel.state.user.role`; don't trust UI-only checks — the server re-enforces everything.

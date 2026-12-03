@@ -4,7 +4,7 @@
  */
 
 import { Trans, useTranslation } from 'react-i18next';
-import { Outlet, Link } from 'react-router-dom';
+import { Outlet, Link } from 'react-router';
 import { Package, ExternalLink } from 'lucide-react';
 
 import { Toaster } from '@/components/ui/sonner';
