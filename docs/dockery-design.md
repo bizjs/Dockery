@@ -297,6 +297,8 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 
 `/api/internal/*` 在 Caddy 返回 404；真实调用只从容器回环进来（distribution 和 dockery-api 同容器，走 `127.0.0.1:3001`）。
 
+调用 Registry UI 代理时，将完整仓库名编码为一个 URL 路径段。例如，`/api/registry/team/app/manifests/tags` 读取 `team/app:tags` 的 manifest，而 `/api/registry/team%2Fapp%2Fmanifests/tags` 列出 `team/app/manifests` 的标签。
+
 ### 6.2 /token 端点（关键）
 
 **请求**：
@@ -351,6 +353,8 @@ Authorization: Basic <base64(user:pass)>
 分离的好处：UI session 永远出不了 dockery-api；Registry token 即使泄露也 5 分钟过期，且只带对应 scope。
 
 会话保存在进程内，登录时签发新的会话 ID，进程重启后用户需重新登录。受保护的请求从 SQLite 读取账号的当前状态和角色。账号禁用、删除或变更角色后，下一次请求按新状态鉴权。
+
+后台每分钟清理过期会话，API 关闭时停止清理任务。
 
 `/api/auth/logout` 删除当前会话并清除浏览器 Cookie。后续请求携带该会话的旧 Cookie 会收到 HTTP 401。
 

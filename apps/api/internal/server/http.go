@@ -143,7 +143,9 @@ func redirectCanonicalPath(next echo.HandlerFunc) echo.HandlerFunc {
 			return next(c)
 		}
 		target := *requestURL
-		target.Path, target.RawPath = cleaned, ""
+		target.Path = cleaned
+		// RequestURI keeps this escaped spelling when it decodes to Path.
+		target.RawPath = path.Clean(requestURL.EscapedPath())
 		return c.Redirect(http.StatusMovedPermanently, target.RequestURI())
 	}
 }

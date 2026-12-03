@@ -138,6 +138,54 @@ func writeJSON(w http.ResponseWriter, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+func TestRegistryDistinguishesTagsReferenceFromRepositoryTagList(t *testing.T) {
+	const nestedRepo = repository + "/manifests"
+	fixture := &registryFixture{tags: map[string]map[string]string{repository: {"tags": digestOne}}}
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v2/"+nestedRepo+"/tags/list" {
+			writeJSON(w, map[string]any{"name": nestedRepo, "tags": []string{"release"}})
+			return
+		}
+		fixture.ServeHTTP(w, r)
+	}))
+	t.Cleanup(registry.Close)
+	_, admin := startAPI(t, registry.URL)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+
+	t.Run("manifest with a tags reference", func(t *testing.T) {
+		for _, name := range []string{repository, url.PathEscape(repository)} {
+			resp := admin.Send(t, http.MethodGet, "/api/registry/"+name+"/manifests/tags", nil, nil, 200)
+			data := testkit.Data[map[string]any](t, resp)
+			if resp.Header.Get("Docker-Content-Digest") != digestOne || data["mediaType"] != manifestType {
+				t.Fatalf("GET manifest for %q returned the wrong resource: %s", name, resp.Body)
+			}
+		}
+	})
+
+	t.Run("tag list for a repository ending in manifests", func(t *testing.T) {
+		path := "/api/registry/" + url.PathEscape(nestedRepo) + "/tags"
+		for _, target := range []string{path, path + "/"} {
+			data := testkit.Data[struct {
+				Name string
+				Tags []string
+			}](t, admin.Send(t, http.MethodGet, target, nil, nil, 200))
+			if data.Name != nestedRepo || !slices.Equal(data.Tags, []string{"release"}) {
+				t.Fatalf("GET %s returned the wrong repository: %+v", target, data)
+			}
+		}
+	})
+
+	t.Run("permission follows the selected repository", func(t *testing.T) {
+		reader := testkit.CreateUser(t, admin, "manifest-reader", "view")
+		permissions := fmt.Sprintf("/api/users/%d/permissions", reader.ID)
+		admin.Send(t, http.MethodPost, permissions, map[string][]string{"repo_patterns": {repository}}, nil, 200)
+		viewer := testkit.NewClient(t, admin.BaseURL)
+		testkit.Login(t, viewer, reader.Username, testkit.UserPassword)
+		viewer.Send(t, http.MethodGet, "/api/registry/"+repository+"/manifests/tags", nil, nil, 200)
+		viewer.Send(t, http.MethodGet, "/api/registry/"+url.PathEscape(nestedRepo)+"/tags", nil, nil, 403)
+	})
+}
+
 func TestRegistryBrowsingWebhookAndDeletion(t *testing.T) {
 	registry := httptest.NewServer(&registryFixture{
 		deleteDelay: 200 * time.Millisecond,

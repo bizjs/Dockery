@@ -32,7 +32,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	userUsecase := biz.NewUserUsecase(userRepo)
 	auditRepo := data.NewAuditRepo(dataData)
 	auditUsecase := biz.NewAuditUsecase(auditRepo, logger)
-	authService := service.NewAuthService(userUsecase, auditUsecase, dockery)
+	authService, cleanup2 := service.NewAuthService(userUsecase, auditUsecase, dockery)
 	permissionRepo := data.NewPermissionRepo(dataData)
 	permissionUsecase := biz.NewPermissionUsecase(permissionRepo, userRepo)
 	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase)
@@ -40,12 +40,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	keystoreConfig := biz.NewKeystoreConfigFromConf(dockery)
 	keystore, err := biz.NewKeystore(keystoreConfig)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
 	tokenIssuerConfig := biz.NewTokenIssuerConfigFromConf(dockery)
 	tokenIssuer, err := biz.NewTokenIssuer(keystore, tokenIssuerConfig)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -69,6 +71,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	webhookSecretConfig := biz.NewWebhookSecretConfigFromConf(dockery)
 	webhookSecret, err := biz.NewWebhookSecret(webhookSecretConfig)
 	if err != nil {
+		cleanup2()
 		cleanup()
 		return nil, nil, err
 	}
@@ -88,6 +91,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	httpServer := server.NewHTTPServer(confServer, services, logger)
 	mainApplication := newApp(httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, dockery)
 	return mainApplication, func() {
+		cleanup2()
 		cleanup()
 	}, nil
 }

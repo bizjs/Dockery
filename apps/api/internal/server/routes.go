@@ -2,7 +2,9 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
+	"strings"
 
 	"api/internal/service"
 
@@ -47,15 +49,18 @@ func registerRoutes(e *echo.Echo, svcs *service.Services) {
 // with a terminal wildcard, then only these exact method and suffix pairs
 // are dispatched. Authorization runs after a route has been recognized.
 func registerRegistryRoutes(e *echo.Echo, svcs *service.Services) {
+	const registryPrefix = "/api/registry/"
 	session := svcs.Auth.RequireSession
-	e.Any("/api/registry/*", matchRepositoryRoutes(
+	// An unescaped /manifests/tags selects a manifest. Encoding the full
+	// repository name lets a repository ending in /manifests retain its tag list.
+	e.Any(registryPrefix+"*", matchRepositoryRoutes(registryPrefix,
+		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.GetManifest)),
 		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/tags$`, session(svcs.Registry.Tags)),
 		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/tags/details$`, session(svcs.Registry.TagDetails)),
-		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.GetManifest)),
 		newRepositoryRoute(http.MethodDelete, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.DeleteManifest)),
 		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/blobs/(?P<digest>[^/]+)$`, session(svcs.Registry.GetBlob)),
 	))
-	e.Any("/v2/*", matchRepositoryRoutes(
+	e.Any("/v2/*", matchRepositoryRoutes("",
 		newRepositoryRoute(http.MethodPut, `^(?P<name>.+)/manifests/(?P<reference>[^/]+)$`, svcs.TagGuard.PutManifest),
 	))
 }
@@ -70,23 +75,49 @@ func newRepositoryRoute(method, path string, handler echo.HandlerFunc) repositor
 	return repositoryRoute{method: method, path: regexp.MustCompile(path), handler: handler}
 }
 
-func matchRepositoryRoutes(routes ...repositoryRoute) echo.HandlerFunc {
+func matchRepositoryRoutes(escapedPrefix string, routes ...repositoryRoute) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		for _, route := range routes {
-			if c.Request().Method != route.method {
-				continue
+		request := c.Request()
+		var route *repositoryRoute
+		var match []string
+		if escapedPrefix != "" {
+			if escaped, ok := strings.CutPrefix(request.URL.EscapedPath(), escapedPrefix); ok {
+				route, match = findRepositoryRoute(routes, request.Method, escaped)
 			}
-			match := route.path.FindStringSubmatch(c.Param("*"))
-			if match == nil {
-				continue
-			}
-			params := c.PathValues()[:0]
-			for i, name := range route.path.SubexpNames()[1:] {
-				params = append(params, echo.PathValue{Name: name, Value: match[i+1]})
-			}
-			c.SetPathValues(params)
-			return route.handler(c)
 		}
-		return echo.ErrNotFound
+		unescape := route != nil
+		if route == nil {
+			route, match = findRepositoryRoute(routes, request.Method, c.Param("*"))
+			if route == nil {
+				return echo.ErrNotFound
+			}
+		}
+
+		params := c.PathValues()[:0]
+		for i, name := range route.path.SubexpNames()[1:] {
+			value := match[i+1]
+			if unescape {
+				var err error
+				value, err = url.PathUnescape(value)
+				if err != nil || (name != "name" && strings.Contains(value, "/")) {
+					return echo.ErrNotFound
+				}
+			}
+			params = append(params, echo.PathValue{Name: name, Value: value})
+		}
+		c.SetPathValues(params)
+		return route.handler(c)
 	}
+}
+
+func findRepositoryRoute(routes []repositoryRoute, method, path string) (*repositoryRoute, []string) {
+	for i := range routes {
+		route := &routes[i]
+		if route.method == method {
+			if match := route.path.FindStringSubmatch(path); match != nil {
+				return route, match
+			}
+		}
+	}
+	return nil, nil
 }

@@ -121,6 +121,28 @@ func TestDockeryStack(t *testing.T) {
 		}
 		t.Logf("Playwright:\n%s", out)
 	})
+	t.Run("RegistryRoutesKeepEncodedRepositoryBoundaries", func(t *testing.T) {
+		const name = "route-check/app"
+		const nested = name + "/manifests"
+		adminCLI.must(t, testkit.AdminPassword+"\n", "login", address, "--username", "admin", "--password-stdin")
+		for _, ref := range []string{address + "/" + name + ":tags", address + "/" + nested + ":release"} {
+			t.Cleanup(func() { _, _ = docker.run(t, "", "image", "rm", ref) })
+			docker.must(t, "", "tag", address+"/"+repo+":1.0.0", ref)
+			adminCLI.must(t, "", "push", ref)
+		}
+
+		manifest := admin.Send(t, http.MethodGet, "/api/registry/"+name+"/manifests/tags", nil, nil, 200)
+		if !strings.HasPrefix(manifest.Header.Get("Docker-Content-Digest"), "sha256:") {
+			t.Fatalf("expected a manifest response, got %s", manifest.Body)
+		}
+		tags := testkit.Data[struct {
+			Name string
+			Tags []string
+		}](t, admin.Send(t, http.MethodGet, "/api/registry/"+url.PathEscape(nested)+"/tags", nil, nil, 200))
+		if tags.Name != nested || len(tags.Tags) != 1 || tags.Tags[0] != "release" {
+			t.Fatalf("expected the nested repository tag list, got %+v", tags)
+		}
+	})
 	t.Run("RestartPreservesRegistrySecretAndData", func(t *testing.T) {
 		secretBefore := registrySecret(t, docker, container)
 		const uploadRepo = "resume/blob"

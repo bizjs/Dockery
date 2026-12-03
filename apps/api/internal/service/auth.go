@@ -21,8 +21,9 @@ type AuthService struct {
 	sessions *webSessions
 }
 
-func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase, config *conf.Dockery) *AuthService {
-	return &AuthService{users: users, audit: audit, sessions: newWebSessions(config.Session)}
+func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase, config *conf.Dockery) (*AuthService, func()) {
+	sessions, stop := newWebSessions(config.Session)
+	return &AuthService{users: users, audit: audit, sessions: sessions}, stop
 }
 
 type LoginRequest struct {
