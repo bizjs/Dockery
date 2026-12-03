@@ -91,7 +91,7 @@ export default function TagList() {
         </Button>
         <div className="flex-1">
           <h2 className="text-2xl font-bold">{snapshot.image}</h2>
-          {!snapshot.loading && (
+          {!snapshot.loading && snapshot.error !== 'tags.error.load' && (
             <p className="text-sm text-muted-foreground mt-1">
               {t('tags.count', { count: snapshot.tagList.length })}
             </p>
@@ -333,7 +333,7 @@ export default function TagList() {
                 e.preventDefault();
                 try {
                   await vm.deleteTag();
-                  toast.success(i18n.t('tags.deleted', { count: 1 }));
+                  toast.success(i18n.t('tags.manifestDeleted'));
                 } catch {
                   toast.error(i18n.t('tags.error.remove'));
                 }
@@ -372,10 +372,7 @@ export default function TagList() {
                 </>
               ) : (
                 <>
-                  {t('tags.bulkDescription', {
-                    count: snapshot.selectedTags.length,
-                    image: snapshot.image,
-                  })}
+                  {t('tags.bulkDescription', { image: snapshot.image })}
                   <span className="mt-2 block">{t('tags.deleteWarning')}</span>
                 </>
               )}

@@ -56,6 +56,7 @@ export default function UsersPage() {
   const vm = useViewModel(UsersViewModel);
   const s = vm.useSnapshot();
   const me = currentUserViewModel.useSnapshot().user;
+  const usersLoaded = !s.loading && s.error !== 'users.error.load';
 
   async function onCreateSubmit(e: React.SubmitEvent) {
     e.preventDefault();
@@ -82,13 +83,15 @@ export default function UsersPage() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">{t('users.title')}</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            {t('users.count', { count: s.users.length })}
-          </p>
+          {usersLoaded && (
+            <p className="text-sm text-muted-foreground mt-1">
+              {t('users.count', { count: s.users.length })}
+            </p>
+          )}
         </div>
         <Button onClick={() => vm.openCreate()}>
           <Plus className="h-4 w-4 mr-2" />
-          {t('users.new')}
+          {t('users.createTitle')}
         </Button>
       </div>
 
@@ -118,7 +121,7 @@ export default function UsersPage() {
                 </TableCell>
               </TableRow>
             )}
-            {!s.loading && s.users.length === 0 && (
+            {usersLoaded && s.users.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                   {t('users.empty')}
@@ -379,7 +382,7 @@ export default function UsersPage() {
                       </TableCell>
                     </TableRow>
                   )}
-                  {!s.permsLoading && s.perms.length === 0 && (
+                  {!s.permsLoading && s.permsError !== 'users.error.permissionsLoad' && s.perms.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={3} className="text-center py-6 text-muted-foreground">
                         {t('users.permissions.empty')}

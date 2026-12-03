@@ -21,8 +21,8 @@
     "signOut": "Sign out",
     "roles": {
       "admin": "Admin",
-      "write": "Write",
-      "view": "View"
+      "write": "Read/write",
+      "view": "Read-only"
     },
     "password": {
       "title": "Change password",
@@ -95,12 +95,12 @@
     "count_one": "{{count}} image available",
     "count_other": "{{count}} images available",
     "image": "Image",
-    "latest": "Latest",
-    "tags": "Tags",
-    "updated": "Updated",
+    "representativeTag": "Representative tag",
+    "representativeTagHelp": "Size, creation time, and architecture come from the image referenced by this tag.",
+    "tagCount": "Tag count",
     "noMatches": "No images match your search.",
     "empty": "No images yet.",
-    "loadError": "Could not load the image repositories."
+    "loadError": "Could not load the image list."
   },
   "tags": {
     "missingImage": "No image specified.",
@@ -115,19 +115,20 @@
     "selected": "<strong>{{count}}</strong> selected",
     "clearSelection": "Clear",
     "deleteLabel": "Delete this tag",
-    "deleteTitle": "Delete tag?",
-    "deleteDescription": "The tag {{tag}} will be permanently removed from {{image}}.",
-    "deleteWarning": "This action cannot be undone.",
-    "bulkDelete": "Delete {{count}}",
+    "deleteTitle": "Delete the image manifest?",
+    "deleteDescription": "This will delete the manifest referenced by {{image}}:{{tag}}.",
+    "deleteWarning": "Any other tags in this image that point to the same manifest will also be removed. This action cannot be undone.",
+    "bulkDelete_one": "Delete {{count}} tag",
+    "bulkDelete_other": "Delete {{count}} tags",
     "bulkTitle_one": "Delete {{count}} tag?",
     "bulkTitle_other": "Delete {{count}} tags?",
-    "bulkDescription_one": "This will permanently remove {{count}} tag from {{image}}.",
-    "bulkDescription_other": "This will permanently remove {{count}} tags from {{image}}.",
+    "bulkDescription": "This will delete the manifests referenced by the selected tags in {{image}}.",
     "bulkProgress": "Deleting tags ({{current}} of {{total}})…",
     "bulkFailed_one": "{{count}} tag could not be deleted.",
     "bulkFailed_other": "{{count}} tags could not be deleted.",
     "bulkRetry": "The failed tags are still selected. Close this dialog and retry.",
-    "bulkResult": "Deleted {{deleted}}. Failed to delete {{failed}}. See the dialog for details.",
+    "bulkResult": "Tag deletion requests: {{deleted}} succeeded, {{failed}} failed.",
+    "manifestDeleted": "Image manifest deleted.",
     "deleted_one": "Deleted {{count}} tag.",
     "deleted_other": "Deleted {{count}} tags.",
     "error": {
@@ -149,11 +150,11 @@
     "totalSize": "Total size (all platforms)",
     "bytes_one": "{{count, number}} byte",
     "bytes_other": "{{count, number}} bytes",
-    "command": "Command",
+    "command": "Default command (CMD)",
     "environment": "Environment variables",
     "labels": "Labels",
     "history": "History",
-    "createdBy": "Created by",
+    "buildCommand": "Build command",
     "comment": "Comment",
     "noDigest": "Unavailable",
     "description": "Image configuration and pull command."
@@ -165,6 +166,8 @@
     "protection": "Tag overwrite protection",
     "protectionDescription": "Prevent existing tags from pointing to a different manifest digest. Re-pushing the same digest and overwriting tags on the exception list are still allowed.",
     "loadingPolicy": "Loading current policy…",
+    "policyUnavailable": "Current policy unavailable",
+    "reloadPolicy": "Reload policy",
     "enabled": "Enabled",
     "disabled": "Disabled",
     "enabledWithExceptions": "Existing tags are protected except for {{tags}}.",
@@ -199,7 +202,7 @@
       "invalidTag": "Invalid tag name: {{tag}}",
       "load": "Could not load registry settings.",
       "conflict": "Another administrator changed the policy. Review the current settings and try again.",
-      "invalidPolicy": "The registry rejected the policy. Review the current settings and try again.",
+      "invalidPolicy": "The policy update was invalid. Review the current settings and try again.",
       "update": "Could not update the settings. The current server settings have been reloaded.",
       "unknown": "Could not confirm the update or load the current server settings. Retry before making another change."
     }
@@ -207,9 +210,9 @@
   "maintenance": {
     "description": "Manage the registry. These operations are recorded in the audit log.",
     "gc": "Garbage collection",
-    "gcDescription": "Reclaim disk space by removing blobs that no manifest references. During garbage collection, the registry goes offline, the UI blocks image deletion, and Docker pushes and pulls fail. Small registries usually take seconds, while large ones can take minutes.",
+    "gcDescription": "Reclaim disk space by removing unreferenced blobs. Docker pushes, Docker pulls, and tag deletions are unavailable during garbage collection.",
     "offline": "The registry will be offline during garbage collection.",
-    "command": "Runs <command>registry garbage-collect --delete-untagged</command> to remove untagged manifests and their orphaned blobs.",
+    "command": "The server runs <command>registry garbage-collect</command>. With <command>--delete-untagged</command> enabled, it also removes untagged manifests and their unreferenced blobs.",
     "completed": "Completed in {{duration}}.",
     "failed": "Failed after {{duration}}.",
     "duration": {
@@ -222,7 +225,6 @@
     "wait": "Keep this tab open to see the result. The server is stopping the registry, reclaiming space, and restarting it. The operation will continue if you leave.",
     "confirmTitle": "Run garbage collection?",
     "confirmDescription": "The registry will be stopped, cleaned up, and restarted. Docker pushes and pulls will fail until it finishes. Removed blobs cannot be recovered.",
-    "confirm": "Run GC",
     "error": {
       "busy": "Garbage collection is already in progress. Try again shortly.",
       "failed": "Could not run garbage collection."
@@ -231,7 +233,7 @@
   "audit": {
     "description": "Authentication and administrative events, most recent first.",
     "actor": "Actor",
-    "actorSearch": "Part of a username",
+    "actorSearch": "Search by actor name",
     "action": "Action",
     "anyAction": "Any action",
     "since": "From",
@@ -241,10 +243,12 @@
     "timestamp": "Timestamp",
     "target": "Target",
     "clientIp": "Client IP",
-    "empty": "No matching entries.",
+    "empty": "No audit entries yet.",
+    "noMatches": "No audit entries match your filters.",
     "entriesEmpty": "0 entries",
     "scope": "Scope",
     "loadError": "Could not load the audit log.",
+    "gcFailed": "Garbage collection failed",
     "events": {
       "token": {
         "issued": "Token issued",
@@ -265,12 +269,12 @@
         "password_changed": "Password changed"
       },
       "permission": {
-        "granted": "Repository permission granted",
-        "updated": "Repository permission updated",
-        "revoked": "Repository permission revoked"
+        "granted": "Repository pattern added",
+        "updated": "Repository pattern updated",
+        "revoked": "Repository pattern removed"
       },
       "image": {
-        "deleted": "Image deleted"
+        "deleted": "Image manifest deleted"
       },
       "gc": {
         "started": "Garbage collection started",
@@ -281,11 +285,11 @@
       },
       "registry": {
         "cache": {
-          "resynced": "Registry cache resynced"
+          "resynced": "Catalog cache sync triggered"
         },
         "reconcile": {
-          "added": "Repository added to the cache",
-          "removed": "Repository removed from the cache"
+          "added": "Image queued for catalog refresh",
+          "removed": "Image removed from the catalog cache"
         },
         "policy": {
           "updated": "Registry policy changed"
@@ -299,7 +303,6 @@
   "users": {
     "title": "Users",
     "count": "{{count}} total. Each user's role determines what they can do.",
-    "new": "New user",
     "role": "Role",
     "status": "Status",
     "empty": "No users.",
@@ -323,7 +326,7 @@
       "title": "Repository permissions for {{username}}",
       "description": "The {{role}} role defines what this user can do in matching repositories. With an empty list, the role applies to every repository. Add patterns to limit access.",
       "addLabel": "Add patterns",
-      "help": "Separate patterns with spaces or commas. Examples: <code>*</code>, <code>alice/*</code>, <code>alice/app</code>.",
+      "help": "Separate patterns with spaces or commas. Use <code>*</code> for all repositories, <code>alice/*</code> for repositories one level under <code>alice</code>, or <code>alice/app</code> for one specific repository.",
       "adding": "Adding…",
       "add": "Add",
       "pattern": "Pattern",
@@ -343,7 +346,7 @@
       "demoteAdmin": "You cannot change the role of the last administrator.",
       "password": "Could not reset the password.",
       "permissionsLoad": "Could not load repository permissions.",
-      "permissionsAdd": "Could not add repository permissions.",
+      "permissionsAdd": "Could not add repository patterns.",
       "permissionsUpdate": "Could not update the pattern.",
       "permissionsConflict": "This pattern already exists for this user.",
       "permissionsRevoke": "Could not remove the pattern.",

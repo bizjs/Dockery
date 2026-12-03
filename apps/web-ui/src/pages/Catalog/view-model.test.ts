@@ -178,6 +178,22 @@ describe('CatalogViewModel', () => {
         expect.objectContaining({ page: 1 }),
       );
     });
+
+    it('reloads the last page when the requested page is out of range but images exist', async () => {
+      const vm = await newVM();
+      const image = { repo: 'alice/app', tag_count: 1, size: 0, pull_count: 0, refreshed_at: 0 };
+      getOverviewMock
+        .mockResolvedValueOnce({ ...emptyResponse, page: 3, total: 1 })
+        .mockResolvedValueOnce({ ...emptyResponse, items: [image], total: 1 });
+
+      vm.setPage(3);
+      await vi.runAllTimersAsync();
+
+      expect(getOverviewMock).toHaveBeenCalledTimes(2);
+      expect(getOverviewMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ page: 3 }));
+      expect(getOverviewMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: 0 }));
+      expect(peek(vm).data.page).toBe(0);
+    });
   });
 
   describe('refresh', () => {

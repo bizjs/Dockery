@@ -77,6 +77,12 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
         q: this.data.searchQuery || undefined,
       });
       if (mySeq !== this.reqSeq) return;
+      const lastPage = Math.ceil(resp.total / this.data.pageSize) - 1;
+      if (resp.total > 0 && this.data.page > lastPage) {
+        this.data.page = lastPage;
+        await this.fetch();
+        return;
+      }
       Object.assign(this.data, {
         items: resp.items,
         total: resp.total,

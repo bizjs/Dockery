@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import en from './locales/en.json';
+import zhCN from './locales/zh-CN.json';
 
 const storageKey = 'dockery.language';
+
+type LocaleCatalog = { [key: string]: string | LocaleCatalog };
+
+function translationPlaceholders(catalog: LocaleCatalog, prefix = ''): [string, string[]][] {
+  return Object.entries(catalog).flatMap(([key, value]) => {
+    const path = `${prefix}${key}`;
+    if (typeof value !== 'string') return translationPlaceholders(value, `${path}.`);
+    expect(value.trim(), path).not.toBe('');
+    return [[path, (value.match(/{{.*?}}|<\/?\w+>/g) ?? []).sort()]];
+  });
+}
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -9,6 +22,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+it('keeps translation keys, interpolation, and rich-text placeholders in sync', () => {
+  expect(Object.fromEntries(translationPlaceholders(zhCN)))
+    .toEqual(Object.fromEntries(translationPlaceholders(en)));
 });
 
 it('uses the saved language on startup ahead of the browser preference', async () => {

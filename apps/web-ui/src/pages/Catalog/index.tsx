@@ -130,7 +130,7 @@ export default function Catalog() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">{t('catalog.title')}</h2>
-          {!initialLoading && (
+          {!initialLoading && !snapshot.error && (
             <p className="text-sm text-muted-foreground mt-1">
               {t('catalog.count', { count: snapshot.total })}
             </p>
@@ -174,15 +174,17 @@ export default function Catalog() {
                 <TableHead className="px-4">
                   {renderSortButton('name', t('catalog.image'))}
                 </TableHead>
-                <TableHead className="w-40 px-4">{t('catalog.latest')}</TableHead>
+                <TableHead className="w-40 px-4" title={t('catalog.representativeTagHelp')}>
+                  {t('catalog.representativeTag')}
+                </TableHead>
                 <TableHead className="w-24 px-4 text-right">
-                  {renderSortButton('tags', t('catalog.tags'), 'right')}
+                  {renderSortButton('tags', t('catalog.tagCount'), 'right')}
                 </TableHead>
                 <TableHead className="w-32 px-4 text-right">
                   {renderSortButton('size', t('common.size'), 'right')}
                 </TableHead>
                 <TableHead className="w-[200px] px-4">
-                  {renderSortButton('updated', t('catalog.updated'))}
+                  {renderSortButton('updated', t('common.created'))}
                 </TableHead>
                 <TableHead className="w-[260px] px-4">{t('common.architecture')}</TableHead>
               </TableRow>
@@ -198,7 +200,7 @@ export default function Catalog() {
               {!initialLoading && snapshot.items.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    {snapshot.searchQuery
+                    {snapshot.searchQuery.trim()
                       ? t('catalog.noMatches')
                       : t('catalog.empty')}
                   </TableCell>

@@ -272,7 +272,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
                     )}
                     {item.created_by && (
                       <div className="text-xs">
-                        <span className="font-medium">{t('tagDetails.createdBy')}</span>{' '}
+                        <span className="font-medium">{t('tagDetails.buildCommand')}</span>{' '}
                         <code className="text-xs break-all">{item.created_by}</code>
                       </div>
                     )}

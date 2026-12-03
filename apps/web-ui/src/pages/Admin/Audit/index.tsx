@@ -41,7 +41,8 @@ export default function AuditPage() {
     await vm.applyFilters();
   }
 
-  const start = s.items.length === 0 ? 0 : s.offset + 1;
+  const hasFilters = Object.values(s.applied).some(Boolean);
+  const start = s.offset + 1;
   const end = s.offset + s.items.length;
 
   return (
@@ -154,10 +155,10 @@ export default function AuditPage() {
                 </TableCell>
               </TableRow>
             )}
-            {!s.loading && s.items.length === 0 && (
+            {!s.loading && !s.error && s.items.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                  {t('audit.empty')}
+                  {t(hasFilters ? 'audit.noMatches' : 'audit.empty')}
                 </TableCell>
               </TableRow>
             )}
@@ -181,14 +182,18 @@ export default function AuditPage() {
       {/* Pagination */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span>
-            {s.total > 0 ? (
-              <Trans i18nKey="common.pagination.range" values={{ from: start, to: end, total: s.total }} />
-            ) : (
-              t('audit.entriesEmpty')
-            )}
-          </span>
-          <span className="text-muted-foreground">•</span>
+          {!s.loading && !s.error && (s.items.length > 0 || s.total === 0) && (
+            <>
+              <span>
+                {s.items.length > 0 ? (
+                  <Trans i18nKey="common.pagination.range" values={{ from: start, to: end, total: s.total }} />
+                ) : (
+                  t('audit.entriesEmpty')
+                )}
+              </span>
+              <span aria-hidden="true">•</span>
+            </>
+          )}
           <Label htmlFor="audit-limit" className="text-xs">{t('common.pagination.rowsPerPage')}</Label>
           <Select value={String(s.limit)} onValueChange={(v) => vm.setLimit(Number(v))}>
             <SelectTrigger id="audit-limit" className="h-8 w-20">
@@ -237,6 +242,11 @@ interface RowProps {
 
 function Row({ entry, isExpanded, hasDetail, onToggle }: RowProps) {
   const { t, i18n } = useTranslation();
+  const actionLabel = entry.action === 'gc.completed' && !entry.success
+    ? t('audit.gcFailed')
+    : isAuditAction(entry.action)
+      ? t(`audit.events.${entry.action}`)
+      : entry.action;
   const badgeClass = entry.success
     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
     : 'bg-destructive/10 text-destructive border-destructive/30';
@@ -250,9 +260,9 @@ function Row({ entry, isExpanded, hasDetail, onToggle }: RowProps) {
         <TableCell>
           <span
             className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs ${badgeClass}`}
-            title={isAuditAction(entry.action) ? t(`audit.events.${entry.action}`) : entry.action}
+            title={entry.action}
           >
-            {isAuditAction(entry.action) ? t(`audit.events.${entry.action}`) : entry.action}
+            {actionLabel}
           </span>
         </TableCell>
         <TableCell className="text-xs font-mono text-muted-foreground">

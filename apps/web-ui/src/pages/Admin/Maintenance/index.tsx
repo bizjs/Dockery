@@ -137,7 +137,7 @@ export default function MaintenancePage() {
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction onClick={() => vm.triggerGC()} className="bg-destructive hover:bg-destructive/90">
-              {t('maintenance.confirm')}
+              {t('maintenance.run')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

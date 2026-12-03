@@ -24,12 +24,14 @@ export default function SettingsPage() {
   const { t, i18n } = useTranslation();
   const vm = useViewModel(SettingsViewModel);
   const s = vm.useSnapshot();
-  const enabled = s.policy?.prevent_tag_overwrite ?? false;
-  const unavailable = s.loading || s.saving || !s.policy || s.unknown;
+  const policy = s.unknown ? null : s.policy;
+  const enabled = policy?.prevent_tag_overwrite ?? false;
+  const unavailable = s.loading || s.saving || !policy;
   const exclusionsUnavailable = unavailable || !enabled;
   const enabling = s.pendingValue === true;
-  const savedExclusions = (s.policy?.overwrite_exclusions ?? []).join(', ');
+  const savedExclusions = (policy?.overwrite_exclusions ?? []).join(', ');
   const exclusionsDirty = s.exclusionsDraft !== savedExclusions;
+  const exclusionsError = s.error?.key === 'settings.error.invalidTag' || s.error?.key === 'settings.error.tooMany';
 
   return (
     <div className="space-y-6">
@@ -64,45 +66,55 @@ export default function SettingsPage() {
                     ? t(s.error.key, { tag: s.error.tag })
                     : t(s.error.key)}
                 </span>
-                <Button size="sm" variant="outline" onClick={() => vm.reload()} disabled={s.loading || s.saving}>
-                  <RefreshCw className={`mr-2 h-4 w-4 ${s.loading ? 'animate-spin' : ''}`} />
-                  {t('common.retry')}
-                </Button>
+                {!exclusionsError && (
+                  <Button size="sm" variant="outline" onClick={() => vm.reload()} disabled={s.loading || s.saving}>
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    {t('settings.reloadPolicy')}
+                  </Button>
+                )}
               </div>
             )}
 
             <div className="flex items-center justify-between gap-6 rounded-md border px-4 py-4">
               <div className="space-y-1">
                 <p className="font-medium">
-                  {s.loading ? t('settings.loadingPolicy') : t(enabled ? 'settings.enabled' : 'settings.disabled')}
+                  {s.loading
+                    ? t('settings.loadingPolicy')
+                    : policy
+                      ? t(enabled ? 'settings.enabled' : 'settings.disabled')
+                      : t('settings.policyUnavailable')}
                 </p>
-                <p className="text-sm text-muted-foreground">
-                  {enabled
-                    ? s.policy?.overwrite_exclusions.length
-                      ? t('settings.enabledWithExceptions', { tags: savedExclusions })
-                      : t('settings.enabledWithoutExceptions')
-                    : t('settings.disabledDescription')}
-                </p>
-                {s.policy && (
-                  <p className="text-xs text-muted-foreground">
-                    {s.policy.version === 0
-                      ? t('settings.defaultVersion')
-                      : t('settings.updated', {
-                          date: new Date(s.policy.updated_at * 1000).toLocaleString(i18n.resolvedLanguage),
-                          actor: s.policy.updated_by,
-                          version: s.policy.version,
-                        })}
-                  </p>
+                {policy && !s.loading && (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      {enabled
+                        ? policy.overwrite_exclusions.length
+                          ? t('settings.enabledWithExceptions', { tags: savedExclusions })
+                          : t('settings.enabledWithoutExceptions')
+                        : t('settings.disabledDescription')}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {policy.version === 0
+                        ? t('settings.defaultVersion')
+                        : t('settings.updated', {
+                            date: new Date(policy.updated_at * 1000).toLocaleString(i18n.resolvedLanguage),
+                            actor: policy.updated_by,
+                            version: policy.version,
+                          })}
+                    </p>
+                  </>
                 )}
               </div>
               <div className="flex items-center gap-3">
                 {(s.loading || s.saving) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-                <Switch
-                  aria-label={t('settings.protection')}
-                  checked={enabled}
-                  disabled={unavailable || exclusionsDirty}
-                  onCheckedChange={(checked) => vm.requestChange(checked)}
-                />
+                {policy && !s.loading && (
+                  <Switch
+                    aria-label={t('settings.protection')}
+                    checked={enabled}
+                    disabled={unavailable || exclusionsDirty}
+                    onCheckedChange={(checked) => vm.requestChange(checked)}
+                  />
+                )}
               </div>
             </div>
 
