@@ -2,6 +2,49 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.0] - 2026-12-03
+
+### 修复
+
+- **tests**: add verbose output to integration test command and update documentation
+- update class names for consistent styling in various components
+- update path resolution for alias in vite.config.ts
+
+### 变更
+
+- streamline service initialization and update route handlers for clarity
+- remove legacy config reference handling and related services
+- Refactor API service to use Echo framework
+- **ui**: update components to use new radix-ui imports and improve structure
+- update user management commands and documentation for emergency account recovery
+- Refactor Dockery to replace nginx with Caddy as the reverse proxy
+- update imports from 'react-router-dom' to 'react-router'
+- Refactor user error handling in UsersViewModel to use localized error keys; update Catalog, Login, TagList, and TagTable components for improved i18n support; enhance audit service with new actions; ensure consistent error messaging across the application.
+- remove unused dialog components and related hooks
+
+### 文档
+
+- update deployment guide to include Caddy trusted proxies configuration for client address logging
+
+### 新增
+
+- **auth**: enhance AuthService to include cleanup function for session management
+- **config**: enhance configuration handling with reference resolution and body size limits
+- enhance refresh handling in RepoMetaUsecase and update related tests for consistency
+- update representative tag terminology to latestTag in English, Russian, and Chinese localization files
+- update representative tag terminology and help text in English, Russian, and Chinese localization files
+- add .env.example for environment variable configuration and update deployment documentation
+- enhance configuration handling with DOCKERY_PUBLIC_URL and update deployment documentation
+- add Russian language support with translations and update tests for language selection
+- implement language selection feature with LanguageMenu component; update localization handling and tests
+- enhance internationalization support by adding translation placeholders and updating locale files; improve user experience with consistent messaging in various components
+- implement internationalization support across components and update translations
+- add pnpm-workspace.yaml to Dockerfile and update package copy command
+- add background styles and decoration to the login page
+- implement internationalization support with language selection in user menu and login page
+- add i18next and react-i18next for internationalization support
+
+
 ## [0.10.1] - 2026-12-02
 
 ### 新增
