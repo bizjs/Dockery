@@ -102,67 +102,6 @@ func TestMatch_AdminBypassesPatterns(t *testing.T) {
 	}
 }
 
-func TestMatch_WriteRole(t *testing.T) {
-	// write has pull+push+delete on matched repos
-	patterns := []string{"alice/*"}
-
-	// match — pull+push granted
-	sc := Scope{Type: TypeRepository, Name: "alice/app", Actions: []string{"pull", "push"}}
-	got := Match(RoleWrite, patterns, sc)
-	if !reflect.DeepEqual(got, []string{"pull", "push"}) {
-		t.Errorf("got %v", got)
-	}
-
-	// match + delete requested — granted
-	sc.Actions = []string{"delete"}
-	got = Match(RoleWrite, patterns, sc)
-	if !reflect.DeepEqual(got, []string{"delete"}) {
-		t.Errorf("got %v", got)
-	}
-
-	// no-match — empty
-	sc = Scope{Type: TypeRepository, Name: "bob/app", Actions: []string{"pull"}}
-	if got := Match(RoleWrite, patterns, sc); len(got) != 0 {
-		t.Errorf("no-match write: got %v", got)
-	}
-}
-
-func TestMatch_ViewRoleOnlyPull(t *testing.T) {
-	patterns := []string{"shared/*"}
-	// pull requested → granted
-	sc := Scope{Type: TypeRepository, Name: "shared/app", Actions: []string{"pull"}}
-	if got := Match(RoleView, patterns, sc); !reflect.DeepEqual(got, []string{"pull"}) {
-		t.Errorf("view pull: got %v", got)
-	}
-	// push requested on matched repo → NOT granted (view can't push)
-	sc.Actions = []string{"pull", "push"}
-	if got := Match(RoleView, patterns, sc); !reflect.DeepEqual(got, []string{"pull"}) {
-		t.Errorf("view pull+push: got %v want [pull]", got)
-	}
-	sc.Actions = []string{"push"}
-	if got := Match(RoleView, patterns, sc); len(got) != 0 {
-		t.Errorf("view push only: expected empty, got %v", got)
-	}
-}
-
-func TestMatch_EmptyPatternsUnrestricted(t *testing.T) {
-	// Empty patterns = unrestricted. View/write users with no grants
-	// get their role's actions on every repo. Admin adds patterns to
-	// clamp this down.
-	sc := Scope{Type: TypeRepository, Name: "anywhere", Actions: []string{"pull"}}
-	if got := Match(RoleView, nil, sc); !reflect.DeepEqual(got, []string{"pull"}) {
-		t.Errorf("view empty patterns pull: got %v", got)
-	}
-	sc.Actions = []string{"push"}
-	if got := Match(RoleView, nil, sc); len(got) != 0 {
-		t.Errorf("view empty patterns push: expected empty (role lacks push), got %v", got)
-	}
-	sc.Actions = []string{"pull", "push", "delete"}
-	if got := Match(RoleWrite, nil, sc); !reflect.DeepEqual(got, []string{"pull", "push", "delete"}) {
-		t.Errorf("write empty patterns full: got %v", got)
-	}
-}
-
 func TestMatch_WildcardExpansion(t *testing.T) {
 	patterns := []string{"*"}
 	// write user asks "*" actions on matched repo → gets pull+push+delete

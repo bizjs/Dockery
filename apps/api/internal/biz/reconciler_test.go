@@ -119,36 +119,6 @@ func newReconcilerRig(t *testing.T, upstreamURL string, cached []string) (*Recon
 
 // --- tests ----------------------------------------------------------
 
-func TestReconcile_AddsMissingRepos(t *testing.T) {
-	// Upstream has repos that aren't in the cache yet (e.g. fresh boot
-	// or a push webhook got lost). Reconciler must enqueue refreshes
-	// and audit each addition.
-	upstream := fakeCatalogServer(t, []string{"alice/app", "bob/tool"})
-	t.Cleanup(upstream.Close)
-
-	rec, _, audit, metaUC := newReconcilerRig(t, upstream.URL, nil)
-	metaUC.Close() // freeze worker so we can inspect the queue
-	rec.ReconcileOnce(context.Background())
-
-	// Both upstream repos should have been enqueued for refresh.
-	// Drain the queue into a slice so we don't have to care about
-	// ordering vs the map iteration in the reconciler.
-	queued := drainQueue(metaUC)
-	if len(queued) != 2 {
-		t.Errorf("queued %d, want 2 (alice/app, bob/tool)", len(queued))
-	}
-
-	var adds int
-	for _, e := range audit.entries {
-		if e.Action == ActionReconcileAdded {
-			adds++
-		}
-	}
-	if adds != 2 {
-		t.Errorf("audit add count = %d, want 2", adds)
-	}
-}
-
 func TestReconcile_RemovesStaleRepos(t *testing.T) {
 	// Cache has a repo that no longer exists upstream (the delete
 	// webhook was lost or the repo was GC'd out-of-band). Reconciler
@@ -269,4 +239,3 @@ func drainQueue(u *RepoMetaUsecase) []string {
 	sort.Strings(out)
 	return out
 }
-

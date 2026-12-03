@@ -77,7 +77,7 @@ run:
 	go run ./cmd/api -conf ./configs
 
 .PHONY: test
-# run all unit + integration tests (skips ent-generated packages)
+# run API package tests (skips ent-generated packages)
 test:
 	go test $$(go list ./... | grep -v '/internal/data/ent') -count=1
 

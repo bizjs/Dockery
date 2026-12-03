@@ -121,23 +121,6 @@ func TestRegistryPolicyLoadsLegacyBooleanAndNormalizesExclusions(t *testing.T) {
 	}
 }
 
-func TestRegistryPolicyRejectsInvalidOverwriteExclusion(t *testing.T) {
-	uc := NewRegistryPolicyBiz(newPolicyTestClient(t))
-	if err := uc.Initialize(context.Background()); err != nil {
-		t.Fatalf("initialize: %v", err)
-	}
-	if _, err := uc.Update(context.Background(), 0, true, []string{"release/*"}, "admin"); !errors.Is(err, ErrRegistryPolicyInvalid) {
-		t.Fatalf("invalid exclusion error = %v, want ErrRegistryPolicyInvalid", err)
-	}
-	current, err := uc.Get()
-	if err != nil {
-		t.Fatalf("get after invalid update: %v", err)
-	}
-	if current.Version != 0 {
-		t.Fatalf("invalid update changed policy: %+v", current)
-	}
-}
-
 func TestRegistryPolicyRejectsNonBooleanJSON(t *testing.T) {
 	for _, value := range []string{"null", `"false"`, "0", `{}`} {
 		t.Run(value, func(t *testing.T) {

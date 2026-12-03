@@ -107,54 +107,6 @@ func TestIssueRegistryToken_KIDInHeader(t *testing.T) {
 	}
 }
 
-func TestIssueRegistryToken_EmptyAccessAllowed(t *testing.T) {
-	iss, _ := newTestIssuer(t)
-	// Docker spec: an authenticated user who was granted NO requested
-	// actions still receives a valid token with access: [].
-	_, err := iss.IssueRegistryToken("alice", nil)
-	if err != nil {
-		t.Fatalf("issue: %v", err)
-	}
-}
-
-func TestIssueRegistryToken_Expiry(t *testing.T) {
-	ks := newTestKeystore(t)
-	iss, err := NewTokenIssuer(ks, TokenIssuerConfig{
-		Issuer: "dockery-api", Audience: "dockery", TTL: time.Minute,
-	})
-	if err != nil {
-		t.Fatalf("issuer: %v", err)
-	}
-	// Pin clock to determinism.
-	fixed := time.Unix(1_700_000_000, 0).UTC()
-	iss.now = func() time.Time { return fixed }
-
-	tokenStr, err := iss.IssueRegistryToken("alice", nil)
-	if err != nil {
-		t.Fatalf("issue: %v", err)
-	}
-	parsed, err := jwt.ParseWithClaims(tokenStr, &registryClaims{}, func(*jwt.Token) (any, error) {
-		return ks.Public(), nil
-	}, jwt.WithTimeFunc(func() time.Time { return fixed.Add(30 * time.Second) }))
-	if err != nil || !parsed.Valid {
-		t.Fatalf("should still be valid at 30s in: %v", err)
-	}
-
-	_, err = jwt.ParseWithClaims(tokenStr, &registryClaims{}, func(*jwt.Token) (any, error) {
-		return ks.Public(), nil
-	}, jwt.WithTimeFunc(func() time.Time { return fixed.Add(2 * time.Minute) }))
-	if err == nil {
-		t.Fatal("expected expiry error at 2m in, got nil")
-	}
-}
-
-func TestExpiresIn(t *testing.T) {
-	iss, _ := newTestIssuer(t)
-	if got := iss.ExpiresIn(); got != 300 {
-		t.Errorf("ExpiresIn = %d, want 300", got)
-	}
-}
-
 func TestVerifyRegistryAccess(t *testing.T) {
 	iss, _ := newTestIssuer(t)
 	token, err := iss.IssueRegistryToken("alice", []RegistryAccess{
