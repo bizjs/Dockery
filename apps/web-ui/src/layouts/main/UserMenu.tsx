@@ -7,9 +7,9 @@ import { currentUserViewModel } from '@/hooks/use-current-user';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LocalizedDialogContent } from '@/components/common/LocalizedDialogContent';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -139,7 +139,7 @@ export function UserMenu() {
       </DropdownMenu>
 
       <Dialog open={pwOpen} onOpenChange={setPwOpen}>
-        <DialogContent closeLabel={t('userMenu.password.close')}>
+        <LocalizedDialogContent closeLabel={t('userMenu.password.close')}>
           <form onSubmit={submitPwChange} noValidate>
             <DialogHeader>
               <DialogTitle>{t('userMenu.password.title')}</DialogTitle>
@@ -190,7 +190,7 @@ export function UserMenu() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+        </LocalizedDialogContent>
       </Dialog>
     </>
   );

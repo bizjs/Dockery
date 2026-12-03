@@ -9,9 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { LocalizedDialogContent, LocalizedSheetContent } from '@/components/common/LocalizedDialogContent';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -36,7 +36,6 @@ import {
 } from '@/components/ui/select';
 import {
   Sheet,
-  SheetContent,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -148,7 +147,7 @@ export default function UsersPage() {
                       <SelectTrigger className="h-8 w-28 text-xs" aria-label={t('users.role')}>
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent position="popper">
                         <SelectItem value="admin">{t('userMenu.roles.admin')}</SelectItem>
                         <SelectItem value="write">{t('userMenu.roles.write')}</SelectItem>
                         <SelectItem value="view">{t('userMenu.roles.view')}</SelectItem>
@@ -207,7 +206,7 @@ export default function UsersPage() {
 
       {/* Create dialog */}
       <Dialog open={s.createOpen} onOpenChange={(open) => (open ? vm.openCreate() : vm.closeCreate())}>
-        <DialogContent closeLabel={t('common.close')}>
+        <LocalizedDialogContent closeLabel={t('common.close')}>
           <form onSubmit={onCreateSubmit} noValidate>
             <DialogHeader>
               <DialogTitle>{t('users.createTitle')}</DialogTitle>
@@ -253,10 +252,10 @@ export default function UsersPage() {
                   onValueChange={(v) => vm.setCreateField('role', v as typeof s.createForm.role)}
                   disabled={s.createSubmitting}
                 >
-                  <SelectTrigger id="new-role">
+                  <SelectTrigger id="new-role" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent position="popper">
                     <SelectItem value="admin">{t('userMenu.roles.admin')}</SelectItem>
                     <SelectItem value="write">{t('userMenu.roles.write')}</SelectItem>
                     <SelectItem value="view">{t('userMenu.roles.view')}</SelectItem>
@@ -274,7 +273,7 @@ export default function UsersPage() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+        </LocalizedDialogContent>
       </Dialog>
 
       {/* Reset password dialog */}
@@ -282,7 +281,7 @@ export default function UsersPage() {
         open={!!s.pwTarget}
         onOpenChange={(open) => !open && vm.cancelResetPassword()}
       >
-        <DialogContent closeLabel={t('common.close')}>
+        <LocalizedDialogContent closeLabel={t('common.close')}>
           <form onSubmit={onResetPwSubmit} noValidate>
             <DialogHeader>
               <DialogTitle>{t('users.resetPassword')}</DialogTitle>
@@ -320,13 +319,13 @@ export default function UsersPage() {
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+        </LocalizedDialogContent>
       </Dialog>
 
       {/* Permissions drawer (sheet) */}
       <Sheet open={!!s.permsTarget} onOpenChange={(open) => !open && vm.closePermissions()}>
-        <SheetContent side="right" closeLabel={t('common.close')} className="w-full sm:max-w-lg overflow-y-auto">
-          <SheetHeader>
+        <LocalizedSheetContent side="right" closeLabel={t('common.close')} className="w-full gap-0 overflow-y-auto p-6 sm:max-w-lg">
+          <SheetHeader className="p-0 pr-6">
             <SheetTitle>
               {t('users.permissions.title', { username: s.permsTarget?.username })}
             </SheetTitle>
@@ -452,7 +451,7 @@ export default function UsersPage() {
               </Table>
             </div>
           </div>
-        </SheetContent>
+        </LocalizedSheetContent>
       </Sheet>
 
       {/* Delete confirmation */}

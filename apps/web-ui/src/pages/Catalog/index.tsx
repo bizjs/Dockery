@@ -313,7 +313,7 @@ export default function Catalog() {
                 <SelectTrigger className="h-8 w-20" aria-label={t('common.pagination.rowsPerPage')}>
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent position="popper">
                   {PAGE_SIZE_OPTIONS.map((n) => (
                     <SelectItem key={n} value={String(n)}>
                       {n}

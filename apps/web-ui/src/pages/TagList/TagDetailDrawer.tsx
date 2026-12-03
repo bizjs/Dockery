@@ -4,7 +4,8 @@
  */
 
 import { useTranslation } from 'react-i18next';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { LocalizedSheetContent } from '@/components/common/LocalizedDialogContent';
 import { Button } from '@/components/ui/button';
 import { formatBinarySize } from '@/utils';
 import { Copy, Check } from 'lucide-react';
@@ -46,7 +47,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
 
   return (
     <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent closeLabel={t('common.close')} className="w-full sm:max-w-4xl flex flex-col p-0">
+      <LocalizedSheetContent closeLabel={t('common.close')} className="w-full sm:max-w-4xl flex flex-col p-0">
         <SheetHeader className="px-6 pr-14 py-4 border-b sticky top-0 bg-background z-10">
           <SheetTitle className="break-all">
             {t('tagDetails.title', { reference: `${imageName}:${tagInfo.tag}` })}
@@ -297,7 +298,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             </div>
           )}
         </div>
-      </SheetContent>
+      </LocalizedSheetContent>
     </Sheet>
   );
 }

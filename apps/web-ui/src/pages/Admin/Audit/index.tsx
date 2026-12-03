@@ -82,10 +82,10 @@ export default function AuditPage() {
               vm.setField('action', v === ANY_ACTION ? '' : (v as AuditAction))
             }
           >
-            <SelectTrigger id="audit-action">
+            <SelectTrigger id="audit-action" className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               <SelectItem value={ANY_ACTION}>{t('audit.anyAction')}</SelectItem>
               {AUDIT_ACTIONS.map((a) => (
                 <SelectItem key={a} value={a}>
@@ -199,7 +199,7 @@ export default function AuditPage() {
             <SelectTrigger id="audit-limit" className="h-8 w-20">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               {LIMIT_OPTIONS.map((n) => (
                 <SelectItem key={n} value={String(n)}>
                   {n}
