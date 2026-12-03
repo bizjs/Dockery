@@ -183,10 +183,10 @@ export default function Catalog() {
                 <TableHead className="w-32 px-4 text-right">
                   {renderSortButton('size', t('common.size'), 'right')}
                 </TableHead>
-                <TableHead className="w-[200px] px-4">
+                <TableHead className="w-50 px-4">
                   {renderSortButton('updated', t('common.created'))}
                 </TableHead>
-                <TableHead className="w-[260px] px-4">{t('common.architecture')}</TableHead>
+                <TableHead className="w-65 px-4">{t('common.architecture')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

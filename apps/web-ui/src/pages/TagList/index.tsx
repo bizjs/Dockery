@@ -178,13 +178,13 @@ export default function TagList() {
                 <td className="px-4 py-3 text-muted-foreground w-32">
                   {formatBinarySize(tagInfo.size)}
                 </td>
-                <td className="px-4 py-3 text-muted-foreground w-[200px] min-w-[200px] tabular-nums">
+                <td className="px-4 py-3 text-muted-foreground w-50 min-w-50 tabular-nums">
                   {formatDateTime(tagInfo.created)}
                 </td>
                 <td className="px-4 py-3 text-muted-foreground font-mono text-xs">
                   <div className="truncate">{tagInfo.digest ? tagInfo.digest : '-'}</div>
                 </td>
-                <td className="px-4 py-3 text-muted-foreground w-[260px]">
+                <td className="px-4 py-3 text-muted-foreground w-65">
                   {tagInfo.platforms && tagInfo.platforms.length > 0 ? (
                     (() => {
                       const { label, title } = compactArchLabel(tagInfo.platforms, (platform, count) =>

@@ -156,7 +156,7 @@ export default function SettingsPage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
               <span className="flex items-start gap-2">
-                <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {enabling
                     ? s.exclusionsDraft.trim()
@@ -191,7 +191,7 @@ export default function SettingsPage() {
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
               <span className="flex items-start gap-2">
-                <ShieldAlert className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {s.pendingExclusions?.length
                     ? t('settings.updateExceptionsDescription', { tags: s.pendingExclusions.join(', ') })

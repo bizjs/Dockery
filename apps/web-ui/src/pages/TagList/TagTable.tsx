@@ -80,7 +80,7 @@ export function TagTable({
               </Button>
             </TableHead>
             <TableHead className="px-4">{t('common.digest')}</TableHead>
-            <TableHead className="w-[260px] px-4">{t('common.architecture')}</TableHead>
+            <TableHead className="w-65 px-4">{t('common.architecture')}</TableHead>
             <TableHead className="px-4 text-right">{t('common.actions')}</TableHead>
           </TableRow>
         </TableHeader>

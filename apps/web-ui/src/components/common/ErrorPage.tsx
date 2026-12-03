@@ -25,7 +25,7 @@ export function ErrorPage({
 }: ErrorPageProps) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-center min-h-[400px] p-4">
+    <div className="flex items-center justify-center min-h-100 p-4">
       <Card className="max-w-md w-full">
         <CardHeader>
           <div className="flex items-center gap-3">

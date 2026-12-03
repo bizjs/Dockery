@@ -53,7 +53,7 @@ export default function MaintenancePage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-            <AlertTriangle className="h-5 w-5 flex-shrink-0 text-amber-600 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 mt-0.5" />
             <div className="space-y-1">
               <p className="font-medium">{t('maintenance.offline')}</p>
               <p className="text-muted-foreground">
