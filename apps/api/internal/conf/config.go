@@ -50,20 +50,51 @@ func Load(path string) (*Bootstrap, error) {
 		}
 	}
 
-	var config Bootstrap
-	for _, file := range files {
+	documents := make([]yaml.Node, len(files))
+	values := make(map[string]any)
+	for i, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return nil, err
 		}
-		if err := yaml.Unmarshal(data, &config); err != nil {
+		if err := yaml.Unmarshal(data, &documents[i]); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", file, err)
+		}
+		var overlay map[string]any
+		if err := documents[i].Decode(&overlay); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", file, err)
+		}
+		mergeConfig(values, overlay)
+	}
+
+	// Resolve references against the fully merged configuration before
+	// decoding runtime settings. Keep the original YAML nodes so unquoted
+	// strings with leading zeros retain their spelling in string fields.
+	var config Bootstrap
+	for i, file := range files {
+		if err := resolveConfigReferences(&documents[i], values); err != nil {
+			return nil, fmt.Errorf("resolve config %s: %w", file, err)
+		}
+		if err := documents[i].Decode(&config); err != nil {
+			return nil, fmt.Errorf("decode config %s: %w", file, err)
 		}
 	}
 	if config.Dockery == nil {
 		return nil, fmt.Errorf("config missing 'dockery' section")
 	}
 	return &config, nil
+}
+
+func mergeConfig(base, overlay map[string]any) {
+	for key, value := range overlay {
+		original, sameMap := base[key].(map[string]any)
+		replacement, nestedMap := value.(map[string]any)
+		if sameMap && nestedMap {
+			mergeConfig(original, replacement)
+		} else {
+			base[key] = value
+		}
+	}
 }
 
 func configFiles(path string) ([]string, error) {

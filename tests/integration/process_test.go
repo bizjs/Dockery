@@ -194,16 +194,69 @@ func TestConfigDirectoryLoadsOverrides(t *testing.T) {
 	if err := os.Rename(filepath.Join(f.dir, f.config), filepath.Join(configDir, "00-base.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(configDir, "10-session.yaml"), "dockery:\n  session:\n    cookie_name: dockery_override\n", 0600)
+	writeFile(t, filepath.Join(configDir, "10-session.yaml"), "dockery:\n  session:\n    cookie_name: 001234\n", 0600)
 	f.config = "configs"
 	f.start(t, testkit.AdminPassword)
 	client := testkit.NewClient(t, "http://"+f.address)
 	login := client.Send(t, http.MethodPost, "/api/auth/login", testkit.Credentials("admin", testkit.AdminPassword), nil, 200)
 	cookies := (&http.Response{Header: login.Header}).Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "dockery_override" || cookies[0].MaxAge != 3600 {
+	if len(cookies) != 1 || cookies[0].Name != "001234" || cookies[0].MaxAge != 3600 {
 		t.Fatalf("session override discarded the base TTL or supplied the wrong cookie: %v", login.Header.Values("Set-Cookie"))
 	}
 	client.Send(t, http.MethodGet, "/api/auth/me", nil, nil, 200)
+}
+
+func TestLegacyConfigReferencesKeepExistingDatabase(t *testing.T) {
+	f := newFixture(t, noUpstream)
+	stop := f.start(t, testkit.AdminPassword)
+	stop()
+
+	updateFixtureConfig(t, f, "server:", "paths:\n  database: unused.db\n  db_name: '${paths.database}'\nserver:")
+	updateFixtureConfig(t, f, "file:dockery.db?", "file:${paths.db_name}?")
+	updateFixtureConfig(t, f, "cookie_name: dockery_session", "cookie_name: '${session.cookie_name:dockery_legacy}'")
+	configDir := filepath.Join(f.dir, "configs")
+	if err := os.Mkdir(configDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.dir, f.config), filepath.Join(configDir, "00-base.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(configDir, "10-paths.yaml"), "paths:\n  database: dockery.db\n", 0600)
+	f.config = "configs"
+
+	// No bootstrap password is provided. Boot can only succeed with the
+	// administrator from the database initialized above.
+	f.start(t, "")
+	client := testkit.NewClient(t, "http://"+f.address)
+	login := client.Send(t, http.MethodPost, "/api/auth/login", testkit.Credentials("admin", testkit.AdminPassword), nil, 200)
+	cookies := (&http.Response{Header: login.Header}).Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "dockery_legacy" {
+		t.Fatalf("expected login to use the interpolated cookie name")
+	}
+}
+
+func TestInvalidConfigReferencesFailBeforeOpeningDatabase(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, diagnostic string
+	}{
+		{"missing key", "paths:\n  unused: other\n", "unresolved configuration reference"},
+		{"reference cycle", "paths:\n  database: '${paths.link}'\n  link: '${paths.database}'\n", "cyclic configuration reference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, noUpstream)
+			updateFixtureConfig(t, f, "server:", tc.data+"server:")
+			updateFixtureConfig(t, f, "file:dockery.db?", "file:${paths.database}.db?")
+			output, err := f.command(t.Context(), "", "user", "list").CombinedOutput()
+			if err == nil {
+				t.Fatal("an unsafe database path was accepted")
+			}
+			testkit.RequireContains(t, string(output), tc.diagnostic)
+			files, err := filepath.Glob(filepath.Join(f.dir, "*.db"))
+			if err != nil || len(files) != 0 {
+				t.Fatalf("unexpected SQLite files after a configuration error: %v (%v)", files, err)
+			}
+		})
+	}
 }
 
 func TestBootstrapAndUserRecoveryCLI(t *testing.T) {

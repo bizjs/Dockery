@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
@@ -15,6 +16,10 @@ import (
 	"github.com/labstack/echo/v5"
 	"gopkg.in/yaml.v3"
 )
+
+const maxAPIBodyBytes = 1 << 20
+
+var errAPIBodyTooLarge = NewError(http.StatusRequestEntityTooLarge, 41300, "request body exceeds 1 MiB")
 
 var forms = func() *form.Decoder {
 	decoder := form.NewDecoder()
@@ -33,6 +38,9 @@ func BindQuery(c *echo.Context, dst any) error {
 // for a login or mutation, including form-encoded requests.
 func BindBody(c *echo.Context, dst any) error {
 	request := c.Request()
+	if request.ContentLength > maxAPIBodyBytes {
+		return errAPIBodyTooLarge
+	}
 	mediaType, _, _ := mime.ParseMediaType(request.Header.Get(echo.HeaderContentType))
 	var decode func([]byte, any) error
 	switch mediaType {
@@ -54,12 +62,19 @@ func BindBody(c *echo.Context, dst any) error {
 		return ErrBadRequest.WithMessage("invalid request encoding")
 	}
 
-	data, err := io.ReadAll(request.Body)
-	if err == nil && len(data) != 0 {
-		err = decode(data, dst)
-	}
+	body := http.MaxBytesReader(c.Response(), request.Body, maxAPIBodyBytes)
+	data, err := io.ReadAll(body)
 	if err != nil {
+		var sizeError *http.MaxBytesError
+		if errors.As(err, &sizeError) {
+			return errAPIBodyTooLarge
+		}
 		return ErrBadRequest.WithMessage("invalid request encoding").WithCause(err)
+	}
+	if len(data) != 0 {
+		if err := decode(data, dst); err != nil {
+			return ErrBadRequest.WithMessage("invalid request encoding").WithCause(err)
+		}
 	}
 	return c.Validate(dst)
 }

@@ -1,8 +1,11 @@
 package integration
 
 import (
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -49,6 +52,47 @@ func TestHTTPContracts(t *testing.T) {
 	assertBusinessError(t, c.Send(t, "POST", "/api/auth/login", map[string]string{}, nil, 422), 0)
 	c.Send(t, "GET", "/unregistered-route", nil, nil, 404)
 	c.Send(t, "POST", "/healthz", nil, nil, 404)
+}
+
+func TestLoginRequestBodyLimit(t *testing.T) {
+	_, client := startAPI(t, noUpstream)
+	const limit = 1 << 20
+	credentials, err := json.Marshal(testkit.Credentials("admin", testkit.AdminPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	atLimit := append(credentials, bytes.Repeat([]byte{' '}, limit-len(credentials))...)
+	tooLarge := append(atLimit, ' ')
+	client.Send(t, http.MethodPost, "/api/auth/login", atLimit, nil, 200)
+
+	t.Run("known content length", func(t *testing.T) {
+		anonymous := testkit.NewClient(t, client.BaseURL)
+		resp := anonymous.Send(t, http.MethodPost, "/api/auth/login", tooLarge, nil, http.StatusRequestEntityTooLarge)
+		assertBusinessError(t, resp, 41300)
+	})
+
+	t.Run("chunked body", func(t *testing.T) {
+		anonymous := testkit.NewClient(t, client.BaseURL)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, client.BaseURL+"/api/auth/login", bytes.NewReader(tooLarge))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.ContentLength = -1
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := anonymous.HTTP.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected HTTP 413 for chunked body, got %d", resp.StatusCode)
+		}
+		assertBusinessError(t, testkit.Response{Body: body}, 41300)
+	})
 }
 
 func TestProtectedRoutes(t *testing.T) {

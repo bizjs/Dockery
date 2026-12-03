@@ -114,6 +114,8 @@ Caddy 最后启动，在容器的 `:5000` 提供统一 HTTP 入口。生产 Comp
 
 容器内位置:`/etc/dockery/config.yaml`(由 `docker/rootfs/etc/dockery/config.yaml` 烘焙到镜像里)。
 
+配置中的字符串可以用 `${key}` 或 `${key:default}` 引用合并后的配置键，例如 `${paths.db_name}`。引用缺失且没有默认值，或遇到循环引用时，API 会在打开数据库前停止启动。
+
 **覆盖方式**:挂你自己的 config.yaml 到容器:
 
 ```yaml
