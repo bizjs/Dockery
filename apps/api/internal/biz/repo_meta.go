@@ -127,7 +127,7 @@ type RepoMetaUsecase struct {
 	// Refresh worker plumbing.
 	signal  chan struct{}
 	mu      sync.Mutex
-	pending map[string]struct{}
+	pending map[string]chan struct{}
 	// workerCancel stops the background worker; bound to the usecase's
 	// root context so shutdown drains it cleanly.
 	workerCancel context.CancelFunc
@@ -148,7 +148,7 @@ func NewRepoMetaUsecase(
 		registry:     registry,
 		logger:       log.NewHelper(log.With(logger, "module", "biz/repo_meta")),
 		signal:       make(chan struct{}, 1),
-		pending:      make(map[string]struct{}),
+		pending:      make(map[string]chan struct{}),
 		workerCancel: cancel,
 	}
 	go u.refreshWorker(ctx)
@@ -231,17 +231,34 @@ func (u *RepoMetaUsecase) IncrementPull(ctx context.Context, repo string) {
 // from upstream. Deduplicates: if a refresh for the same repo is
 // already pending, this is a no-op. Safe to call from any goroutine.
 func (u *RepoMetaUsecase) EnqueueRefresh(repo string) {
-	if repo == "" {
+	u.enqueueRefresh(repo)
+}
+
+// RefreshAndWait waits for a queued refresh to finish or for ctx to expire.
+// The refresh itself runs with the worker's context.
+func (u *RepoMetaUsecase) RefreshAndWait(ctx context.Context, repo string) {
+	done := u.enqueueRefresh(repo)
+	if done == nil {
 		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+func (u *RepoMetaUsecase) enqueueRefresh(repo string) <-chan struct{} {
+	if repo == "" {
+		return nil
 	}
 	u.mu.Lock()
-	_, already := u.pending[repo]
-	u.pending[repo] = struct{}{}
-	u.mu.Unlock()
-	if already {
-		// Already on the worker's todo list; no need to re-poke.
-		return
+	if done := u.pending[repo]; done != nil {
+		u.mu.Unlock()
+		return done
 	}
+	done := make(chan struct{})
+	u.pending[repo] = done
+	u.mu.Unlock()
 	// Non-blocking poke: signal has capacity 1 so a coalesced burst of
 	// wake-ups collapses into a single iteration of the worker, which
 	// drains everything currently in `pending`.
@@ -249,6 +266,7 @@ func (u *RepoMetaUsecase) EnqueueRefresh(repo string) {
 	case u.signal <- struct{}{}:
 	default:
 	}
+	return done
 }
 
 func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
@@ -269,8 +287,10 @@ func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
 			}
 			u.mu.Lock()
 			var repo string
-			for r := range u.pending {
+			var done chan struct{}
+			for r, refreshDone := range u.pending {
 				repo = r
+				done = refreshDone
 				break
 			}
 			if repo == "" {
@@ -283,6 +303,7 @@ func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
 			if err := u.RefreshOne(ctx, repo); err != nil {
 				u.logger.Warnf("refresh %s: %v", repo, err)
 			}
+			close(done)
 		}
 	}
 }
@@ -332,10 +353,7 @@ func (u *RepoMetaUsecase) refreshOnce(ctx context.Context, repo string) error {
 		// Repo exists in catalog but has no tags (all deleted);
 		// distribution's catalog will drop it eventually. Don't
 		// keep a stale row around.
-		if delErr := u.repo.Delete(ctx, repo); delErr != nil {
-			u.logger.Debugf("delete empty repo %s: %v", repo, delErr)
-		}
-		return nil
+		return u.repo.Delete(ctx, repo)
 	}
 	latestTag := pickRepresentativeTag(tags)
 	meta, err := u.fetchRepoMeta(ctx, repo, latestTag)

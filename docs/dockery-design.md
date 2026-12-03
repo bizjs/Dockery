@@ -533,7 +533,9 @@ Catalog 页 `GET /api/registry/overview` 从 `repo_meta` 表直接读，不再�
 
 **2. Refresh worker**
 
-`biz/RepoMetaUsecase` 里的单 goroutine 消费 `chan string`，去重 set 保证同 repo 同时刻只有一次刷新在进行。`RefreshOne`：拉 tags → 选代表 tag（`latest` 优先，否则 lexicographic 末位）→ `registryfetch.Client.Manifest` → 如果是 manifest list 则并发拉各子 manifest + config blob（取 `config.size + Σ layers.size` 和最大 `config.created`）→ upsert `repo_meta`。短退避重试（1s + 3s），彻底失败交给 reconciler 兜底。
+`biz/RepoMetaUsecase` 用单个 goroutine 处理按仓库去重的刷新任务。`RefreshOne` 拉取 tags，按 `latest`、最高 semver、字典序末位的优先级选代表 tag，再读 manifest 和 config blob。遇到 manifest list 时并发拉取子 manifest，汇总大小和创建时间。刷新把标签数与代表 tag 一起写入 `repo_meta`，标签为空时删除对应行。短退避重试（1s + 3s）后由 reconciler 兜底。
+
+通过 Web UI 删除 manifest 成功后，API 会把同一仓库加入刷新队列，最多等待 2 秒再返回。等待超时后刷新继续在后台进行。
 
 **3. Reconciler（兜底路径）**
 

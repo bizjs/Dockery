@@ -13,8 +13,10 @@ import (
 )
 
 type deleteCacheRegistry struct {
-	mu   sync.Mutex
-	tags map[string]string
+	mu           sync.Mutex
+	tags         map[string]string
+	afterDelete  bool
+	refreshDelay time.Duration
 }
 
 func newDeleteCacheRegistry() *deleteCacheRegistry {
@@ -34,6 +36,9 @@ func (r *deleteCacheRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request
 
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/v2/team/app/tags/list":
+		if r.afterDelete {
+			time.Sleep(r.refreshDelay)
+		}
 		tags := make([]string, 0, len(r.tags))
 		for tag := range r.tags {
 			tags = append(tags, tag)
@@ -77,6 +82,7 @@ func (r *deleteCacheRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request
 				delete(r.tags, tag)
 			}
 		}
+		r.afterDelete = true
 		w.WriteHeader(http.StatusAccepted)
 
 	default:
@@ -85,7 +91,9 @@ func (r *deleteCacheRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request
 }
 
 func TestDeleteManifestRefreshesCatalogRepresentativeTag(t *testing.T) {
-	registry := httptest.NewServer(newDeleteCacheRegistry())
+	upstream := newDeleteCacheRegistry()
+	upstream.refreshDelay = 200 * time.Millisecond
+	registry := httptest.NewServer(upstream)
 	defer registry.Close()
 
 	h := newHarnessWithUpstream(t, registry.URL)
@@ -108,27 +116,22 @@ func TestDeleteManifestRefreshesCatalogRepresentativeTag(t *testing.T) {
 		t.Fatalf("login want 200, got %d; body=%s", resp.StatusCode, raw)
 	}
 
-	assertLatestTag(t, h, "2.0.0")
+	assertCatalogItem(t, h, "2.0.0", 2)
 
 	resp, raw = h.do(http.MethodDelete, "/api/registry/team/app/manifests/2.0.0", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete want 200, got %d; body=%s", resp.StatusCode, raw)
 	}
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if latestTag(t, h) == "1.0.0" {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("catalog latest_tag remained %q after deleting representative tag; want 1.0.0", latestTag(t, h))
+	assertCatalogItem(t, h, "1.0.0", 1)
 }
 
 func TestDeleteLastManifestRemovesRepositoryFromCatalog(t *testing.T) {
-	registry := httptest.NewServer(newDeleteCacheRegistryWithTags(map[string]string{
+	upstream := newDeleteCacheRegistryWithTags(map[string]string{
 		"1.0.0": "sha256:one",
-	}))
+	})
+	upstream.refreshDelay = 200 * time.Millisecond
+	registry := httptest.NewServer(upstream)
 	defer registry.Close()
 
 	h := newHarnessWithUpstream(t, registry.URL)
@@ -149,55 +152,48 @@ func TestDeleteLastManifestRemovesRepositoryFromCatalog(t *testing.T) {
 		t.Fatalf("login want 200, got %d; body=%s", resp.StatusCode, raw)
 	}
 
-	assertLatestTag(t, h, "1.0.0")
+	assertCatalogItem(t, h, "1.0.0", 1)
 
 	resp, raw = h.do(http.MethodDelete, "/api/registry/team/app/manifests/1.0.0", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("delete want 200, got %d; body=%s", resp.StatusCode, raw)
 	}
 
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if _, found := catalogLatestTag(t, h); !found {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("repository remained in catalog after deleting its last tag")
-}
-
-func assertLatestTag(t *testing.T, h *harness, want string) {
-	t.Helper()
-	if got := latestTag(t, h); got != want {
-		t.Fatalf("latest_tag = %q, want %q", got, want)
+	if _, found := catalogItem(t, h); found {
+		t.Fatal("repository remained in catalog after deleting its last tag")
 	}
 }
 
-func latestTag(t *testing.T, h *harness) string {
+func assertCatalogItem(t *testing.T, h *harness, wantTag string, wantCount int) {
 	t.Helper()
-	tag, _ := catalogLatestTag(t, h)
-	return tag
+	item, found := catalogItem(t, h)
+	if !found || item.LatestTag != wantTag || item.TagCount != wantCount {
+		t.Fatalf("catalog item = %+v (found %t), want latest_tag %q and tag_count %d", item, found, wantTag, wantCount)
+	}
 }
 
-func catalogLatestTag(t *testing.T, h *harness) (string, bool) {
+type catalogOverviewItem struct {
+	Repo      string `json:"repo"`
+	LatestTag string `json:"latest_tag"`
+	TagCount  int    `json:"tag_count"`
+}
+
+func catalogItem(t *testing.T, h *harness) (catalogOverviewItem, bool) {
 	t.Helper()
 	resp, raw := h.do(http.MethodGet, "/api/registry/overview", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("overview want 200, got %d; body=%s", resp.StatusCode, raw)
 	}
 	var page struct {
-		Items []struct {
-			Repo      string `json:"repo"`
-			LatestTag string `json:"latest_tag"`
-		} `json:"items"`
+		Items []catalogOverviewItem `json:"items"`
 	}
 	if err := json.Unmarshal(h.decode(raw).Data, &page); err != nil {
 		t.Fatalf("decode overview: %v", err)
 	}
 	for _, item := range page.Items {
 		if item.Repo == "team/app" {
-			return item.LatestTag, true
+			return item, true
 		}
 	}
-	return "", false
+	return catalogOverviewItem{}, false
 }
