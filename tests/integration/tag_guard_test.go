@@ -306,3 +306,42 @@ func TestTagGuardForwardsExplicitlyExcludedTags(t *testing.T) {
 		t.Fatalf("excluded tag did not reach the upstream as-is: HEAD=%d PUT=%d tags=%v", heads, puts, tags)
 	}
 }
+
+func TestTagGuardRejectsInvalidTagsAndOversizedManifestsBeforeUpstream(t *testing.T) {
+	registry := &manifestRegistry{}
+	_, api, credential := startProtectedRegistry(t, registry)
+	headers := manifestHeaders(credential)
+	for _, invalidTag := range []string{"", "nested%2Ftag"} {
+		resp := api.Send(t, http.MethodPut, manifestPath+"release?tag="+invalidTag, []byte(firstManifest), headers, 400)
+		assertDockerError(t, resp, "TAG_INVALID")
+		if resp.Header.Get("Docker-Distribution-Api-Version") != "registry/2.0" {
+			t.Fatalf("tag validation lost the OCI response header: %v", resp.Header)
+		}
+	}
+	tooLarge := bytes.Repeat([]byte{' '}, (16<<20)+1)
+	assertDockerError(t, api.Send(t, http.MethodPut, manifestPath+"release", tooLarge, headers, 413), "MANIFEST_INVALID")
+	if heads, puts, _ := registry.state(); heads != 0 || puts != 0 {
+		t.Fatalf("invalid manifest request reached upstream: HEAD=%d PUT=%d", heads, puts)
+	}
+}
+
+func TestTagGuardRejectsUnverifiableUpstreamDigest(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
+			w.WriteHeader(201)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/invalid") {
+			w.Header().Set("Docker-Content-Digest", "not-a-digest")
+		}
+		w.WriteHeader(200)
+	}))
+	t.Cleanup(upstream.Close)
+	_, api := startAPI(t, upstream.URL)
+	testkit.Login(t, api, "admin", testkit.AdminPassword)
+	api.Send(t, http.MethodPatch, guardPolicyPath, map[string]any{"version": 0, "prevent_tag_overwrite": true}, nil, 200)
+	credential := token(t, api, "repository:"+repository+":push", basic("admin", testkit.AdminPassword))
+	for _, tag := range []string{"missing", "invalid"} {
+		assertDockerError(t, api.Send(t, http.MethodPut, manifestPath+tag, []byte(firstManifest), manifestHeaders(credential), 503), "DENIED")
+	}
+}

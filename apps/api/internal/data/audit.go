@@ -57,7 +57,9 @@ func (r *auditRepo) Query(ctx context.Context, f biz.AuditFilter) ([]*biz.AuditE
 		q = q.Where(auditlog.TsGTE(time.Unix(f.Since, 0)))
 	}
 	if f.Until > 0 {
-		q = q.Where(auditlog.TsLTE(time.Unix(f.Until, 0)))
+		// API timestamps use seconds, so the upper bound includes events
+		// with fractional timestamps within that second.
+		q = q.Where(auditlog.TsLT(time.Unix(f.Until, 0).Add(time.Second)))
 	}
 
 	// Count first so callers can render pagination; do it before the

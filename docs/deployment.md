@@ -339,9 +339,7 @@ docker exec dockery dockery-api -conf /etc/dockery user list
 docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
-系统会拒绝:
-- 删或降最后一个 admin
-- 删自己、禁用自己
+系统会拒绝删除、禁用或降权最后一个启用的管理员，也会拒绝用户删除或禁用自己的账号。
 
 ### 7.2 垃圾回收
 

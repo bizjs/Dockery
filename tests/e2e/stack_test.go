@@ -1,8 +1,13 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,8 +57,8 @@ func dockerEndpoint(t *testing.T, docker dockerCLI) string {
 	return docker.must(t, "", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
 }
 
-func TestDockeryStack(t *testing.T) {
-	docker := dockerCLI{}
+func startDockeryStack(t *testing.T, docker dockerCLI, overrides ...string) (string, string) {
+	t.Helper()
 	image := os.Getenv("DOCKERY_E2E_IMAGE")
 	if image == "" {
 		image = "dockery:test-e2e"
@@ -62,9 +67,13 @@ func TestDockeryStack(t *testing.T) {
 	address := testkit.LoopbackAddress(t)
 	baseURL := "http://" + address
 	container := fmt.Sprintf("dockery-e2e-%d-%s", os.Getpid(), strings.TrimPrefix(address, "127.0.0.1:"))
-	docker.must(t, "", "run", "--detach", "--name", container, "--publish", address+":5000",
-		"--env", "DOCKERY_ADMIN_USERNAME=admin", "--env", "DOCKERY_ADMIN_PASSWORD="+testkit.AdminPassword,
-		"--env", "DOCKERY_PUBLIC_URL="+baseURL, image)
+	args := []string{"run", "--detach", "--name", container, "--publish", address + ":5000",
+		"--env", "DOCKERY_ADMIN_USERNAME=admin", "--env", "DOCKERY_ADMIN_PASSWORD=" + testkit.AdminPassword,
+		"--env", "DOCKERY_PUBLIC_URL=" + baseURL}
+	for _, override := range overrides {
+		args = append(args, "--env", override)
+	}
+	docker.must(t, "", append(args, image)...)
 	t.Cleanup(func() {
 		if t.Failed() {
 			out, _ := docker.run(t, "", "logs", "--tail", "40", container)
@@ -75,6 +84,13 @@ func TestDockeryStack(t *testing.T) {
 		}
 	})
 	waitForStack(t, baseURL)
+	return container, baseURL
+}
+
+func TestDockeryStack(t *testing.T) {
+	docker := dockerCLI{}
+	container, baseURL := startDockeryStack(t, docker)
+	address := strings.TrimPrefix(baseURL, "http://")
 	admin := testkit.NewClient(t, baseURL)
 	challenge := admin.Send(t, "GET", "/v2/", nil, nil, 401)
 	testkit.RequireContains(t, challenge.Header.Get("WWW-Authenticate"), `realm="`+baseURL+`/token"`)
@@ -107,6 +123,12 @@ func TestDockeryStack(t *testing.T) {
 	})
 	t.Run("RestartPreservesRegistrySecretAndData", func(t *testing.T) {
 		secretBefore := registrySecret(t, docker, container)
+		const uploadRepo = "resume/blob"
+		uploadURL := "/v2/" + uploadRepo + "/blobs/uploads/"
+		headers := blobUploadHeaders(t, admin, uploadRepo)
+		started := admin.Send(t, http.MethodPost, uploadURL, nil, headers, 202)
+		chunk := []byte("resume this upload after the registry process restarts\n")
+		patched := admin.Send(t, http.MethodPatch, registryLocation(t, baseURL, started), chunk, headers, 202)
 		docker.must(t, "", "restart", container)
 		waitForStack(t, baseURL)
 		if secretBefore != registrySecret(t, docker, container) {
@@ -120,8 +142,62 @@ func TestDockeryStack(t *testing.T) {
 		if !policy.Protection {
 			t.Fatal("tag protection did not persist across restart")
 		}
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(chunk))
+		resume := registryLocation(t, baseURL, patched)
+		query, err := url.ParseRequestURI(resume)
+		if err != nil {
+			t.Fatal(err)
+		}
+		params := query.Query()
+		params.Set("digest", digest)
+		query.RawQuery = params.Encode()
+		completed := restarted.Send(t, http.MethodPut, query.RequestURI(), nil, headers, 201)
+		if completed.Header.Get("Docker-Content-Digest") != digest {
+			t.Fatalf("resumed upload reported unexpected digest: %v", completed.Header)
+		}
+		stored := restarted.Send(t, http.MethodGet, "/v2/"+uploadRepo+"/blobs/"+digest, nil, headers, 200)
+		if !bytes.Equal(stored.Body, chunk) {
+			t.Fatal("blob resumed after restart was not stored intact")
+		}
 		adminCLI.must(t, "", "pull", address+"/"+repo+":1.0.0")
 	})
+}
+
+func blobUploadHeaders(t *testing.T, client testkit.Client, repository string) http.Header {
+	t.Helper()
+	credential := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+testkit.AdminPassword))
+	scope := url.QueryEscape("repository:" + repository + ":pull,push")
+	issued := client.Send(t, http.MethodGet, "/token?scope="+scope, nil, http.Header{"Authorization": {credential}}, 200)
+	token := testkit.Decode[struct{ Token string }](t, issued.Body).Token
+	if token == "" {
+		t.Fatal("expected a registry upload token")
+	}
+	return http.Header{"Authorization": {"Bearer " + token}, "Content-Type": {"application/octet-stream"}}
+}
+
+func registryLocation(t *testing.T, baseURL string, response testkit.Response) string {
+	t.Helper()
+	location := response.Header.Get("Location")
+	path := strings.TrimPrefix(location, baseURL)
+	if !strings.HasPrefix(path, "/v2/") {
+		t.Fatalf("unexpected upload location %q", location)
+	}
+	return path
+}
+
+func TestDeploymentOverridesReachRegistryAndTagGuard(t *testing.T) {
+	docker := dockerCLI{}
+	const realm = "https://auth.example.test/custom/token"
+	container, baseURL := startDockeryStack(t, docker,
+		"REGISTRY_AUTH_TOKEN_REALM= "+realm+" ", "REGISTRY_HTTP_SECRET=dockery-e2e-upload-secret-override")
+	client := testkit.NewClient(t, baseURL)
+	challenge := client.Send(t, http.MethodGet, "/v2/", nil, nil, 401)
+	testkit.RequireContains(t, challenge.Header.Get("WWW-Authenticate"), fmt.Sprintf(`realm=%q`, realm))
+	testkit.Login(t, client, "admin", testkit.AdminPassword)
+	client.Send(t, http.MethodPatch, "/api/admin/registry-policy", map[string]any{"prevent_tag_overwrite": true, "version": 0}, nil, 200)
+	guard := client.Send(t, http.MethodPut, "/v2/"+repo+"/manifests/latest", []byte(`{"schemaVersion":2}`), nil, 401)
+	testkit.RequireContains(t, guard.Header.Get("WWW-Authenticate"), fmt.Sprintf(`realm=%q`, realm))
+	docker.must(t, "", "exec", container, "sh", "-c", "test ! -e /data/config/registry-secret")
 }
 
 func waitForStack(t *testing.T, baseURL string) {

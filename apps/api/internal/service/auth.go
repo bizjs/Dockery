@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"api/internal/biz"
@@ -8,29 +10,23 @@ import (
 	"github.com/bizjs/kratoscarf/auth/session"
 	"github.com/bizjs/kratoscarf/response"
 	"github.com/bizjs/kratoscarf/router"
+	kratosmiddleware "github.com/go-kratos/kratos/v2/middleware"
 )
 
-// Keys mirrored from internal/server/middleware.go. Keeping them
-// duplicated (rather than exporting) scopes session-shape knowledge
-// to the two files that need it.
-const (
-	sessKeyUserID   = "user_id"
-	sessKeyUsername = "username"
-	sessKeyRole     = "role"
-)
+const sessionUserIDKey = "user_id"
 
-// AuthService handles Web UI session login/logout and "who am I".
-// Docker CLI token issuance lives in TokenService.
+type sessionIdentityKey struct{}
+
+// AuthService handles Web UI sessions. TokenService issues Docker tokens.
 type AuthService struct {
-	users *biz.UserUsecase
-	audit *biz.AuditUsecase
+	users    *biz.UserUsecase
+	audit    *biz.AuditUsecase
+	sessions *session.Manager
 }
 
-func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase) *AuthService {
-	return &AuthService{users: users, audit: audit}
+func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase, sessions *session.Manager) *AuthService {
+	return &AuthService{users: users, audit: audit, sessions: sessions}
 }
-
-// --- DTOs ---
 
 type LoginRequest struct {
 	Username string `json:"username" validate:"required,min=1,max=64"`
@@ -49,12 +45,7 @@ type MeResponse struct {
 	Role     string `json:"role"`
 }
 
-// --- Handlers ---
-
-// Login verifies credentials and, on success, populates the
-// kratoscarf session. kratoscarf's session middleware will persist
-// the session to the store and emit the Set-Cookie header after the
-// handler returns because Set() marks the session as Modified.
+// Login saves the authenticated session before the response commits its headers.
 func (s *AuthService) Login(ctx *router.Context) error {
 	var req LoginRequest
 	if err := ctx.Bind(&req); err != nil {
@@ -72,13 +63,14 @@ func (s *AuthService) Login(ctx *router.Context) error {
 		return response.NewBizError(http.StatusUnauthorized, 40101, "invalid credentials")
 	}
 
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return response.ErrInternal.WithMessage("session middleware not attached")
+	sess, err := s.sessions.GetSession(ctx.Context(), ctx.Request())
+	if err != nil {
+		return response.ErrInternal.WithCause(err)
 	}
-	sess.Set(sessKeyUserID, user.ID)
-	sess.Set(sessKeyUsername, user.Username)
-	sess.Set(sessKeyRole, user.Role)
+	sess.Set(sessionUserIDKey, user.ID)
+	if err := s.sessions.SaveSession(ctx.Context(), ctx.Response(), sess); err != nil {
+		return response.ErrInternal.WithCause(err)
+	}
 
 	s.audit.Write(ctx.Context(), biz.AuditEntry{
 		Actor:    user.Username,
@@ -86,77 +78,76 @@ func (s *AuthService) Login(ctx *router.Context) error {
 		ClientIP: clientIP,
 		Success:  true,
 	})
-
 	return ctx.Success(LoginResponse{ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
-// Logout clears the session values. The cookie itself lives on until
-// its TTL; a subsequent request with the cookie will load an empty
-// session and the RequireSession middleware will reject it as
-// unauthenticated. (Proper DestroySession via Manager requires the
-// raw ResponseWriter, which we don't expose to biz — M4 can switch
-// to a SQLite-backed Store with explicit revocation if needed.)
 func (s *AuthService) Logout(ctx *router.Context) error {
-	sess := session.FromContext(ctx.Context())
-	if sess != nil {
-		sess.Delete(sessKeyUserID)
-		sess.Delete(sessKeyUsername)
-		sess.Delete(sessKeyRole)
+	if err := s.sessions.DestroySession(ctx.Context(), ctx.Response(), ctx.Request()); err != nil {
+		return response.ErrInternal.WithCause(err)
 	}
 	return ctx.Success(nil)
 }
 
-// Me returns the currently authenticated user's profile.
-// RequireSession middleware guarantees user_id is present when we
-// reach this handler.
 func (s *AuthService) Me(ctx *router.Context) error {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return response.ErrUnauthorized
-	}
-	idVal, _ := sess.Get(sessKeyUserID)
-	id, _ := idVal.(int)
-	name, _ := sess.Get(sessKeyUsername)
-	role, _ := sess.Get(sessKeyRole)
-	nameStr, _ := name.(string)
-	roleStr, _ := role.(string)
-	return ctx.Success(MeResponse{ID: id, Username: nameStr, Role: roleStr})
+	user := sessionIdentity(ctx.Context())
+	return ctx.Success(MeResponse{ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
-// sessionUserID returns the authenticated user's id from the session,
-// or 0 if the session is empty. Handlers that must enforce
-// self-or-admin semantics call this to compare against the URL id.
+// RequireSession resolves the current account once per request so changes to
+// its role or state apply on the next request with an existing session.
+func (s *AuthService) RequireSession() kratosmiddleware.Middleware {
+	unauthorized := response.NewBizError(http.StatusUnauthorized, 40100, "authentication required")
+	return func(next kratosmiddleware.Handler) kratosmiddleware.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			sess := session.FromContext(ctx)
+			if sess == nil || sess.IsNew {
+				return nil, unauthorized
+			}
+			value, _ := sess.Get(sessionUserIDKey)
+			id, ok := value.(int)
+			if !ok || id <= 0 {
+				return nil, unauthorized
+			}
+			user, err := s.users.GetByID(ctx, id)
+			if errors.Is(err, biz.ErrUserNotFound) {
+				return nil, unauthorized
+			}
+			if err != nil {
+				return nil, response.ErrInternal.WithCause(err)
+			}
+			if user.Disabled {
+				return nil, unauthorized
+			}
+			return next(context.WithValue(ctx, sessionIdentityKey{}, user), req)
+		}
+	}
+}
+
+// RequireAdmin applies after RequireSession has loaded the current account.
+func RequireAdmin() kratosmiddleware.Middleware {
+	forbidden := response.NewBizError(http.StatusForbidden, 40300, "admin role required")
+	return func(next kratosmiddleware.Handler) kratosmiddleware.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			if sessionIdentity(ctx).Role != "admin" {
+				return nil, forbidden
+			}
+			return next(ctx, req)
+		}
+	}
+}
+
+func sessionIdentity(ctx context.Context) *biz.User {
+	return ctx.Value(sessionIdentityKey{}).(*biz.User)
+}
+
 func sessionUserID(ctx *router.Context) int {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return 0
-	}
-	v, _ := sess.Get(sessKeyUserID)
-	id, _ := v.(int)
-	return id
+	return sessionIdentity(ctx.Context()).ID
 }
 
-// sessionRole returns the authenticated user's role, or empty string.
 func sessionRole(ctx *router.Context) string {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return ""
-	}
-	v, _ := sess.Get(sessKeyRole)
-	s2, _ := v.(string)
-	return s2
+	return sessionIdentity(ctx.Context()).Role
 }
 
-// sessionUsername returns the caller's username or "anonymous". Used as
-// the actor on audit rows written by mutation handlers.
 func sessionUsername(ctx *router.Context) string {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return "anonymous"
-	}
-	v, _ := sess.Get(sessKeyUsername)
-	if name, ok := v.(string); ok && name != "" {
-		return name
-	}
-	return "anonymous"
+	return sessionIdentity(ctx.Context()).Username
 }

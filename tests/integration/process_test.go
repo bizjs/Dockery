@@ -3,12 +3,14 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 )
 
 var apiBinary string
+var coverageDir string
 
 func TestMain(m *testing.M) {
 	os.Exit(runTests(m))
@@ -31,7 +34,20 @@ func runTests(m *testing.M) int {
 	apiBinary = filepath.Join(dir, "dockery-api")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "go", "build", "-o", apiBinary, "./cmd/api")
+	args := []string{"build", "-o", apiBinary}
+	if requested := os.Getenv("DOCKERY_TEST_COVERAGE_DIR"); requested != "" {
+		coverageDir, err = filepath.Abs(requested)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := os.MkdirAll(coverageDir, 0755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		args = append(args, "-cover", "-coverpkg=./...")
+	}
+	build := exec.CommandContext(ctx, "go", append(args, "./cmd/api")...)
 	build.Dir = "../../apps/api"
 	build.Stdout, build.Stderr = os.Stdout, os.Stderr
 	if err := build.Run(); err != nil {
@@ -101,6 +117,9 @@ func (f fixture) command(ctx context.Context, password string, args ...string) *
 	cmd.Env = append(os.Environ(), "DOCKERY_ADMIN_USERNAME=admin", "DOCKERY_ADMIN_PASSWORD="+password,
 		"REGISTRY_AUTH_TOKEN_REALM=", "DOCKERY_PUBLIC_URL=http://"+f.address)
 	cmd.Env = append(cmd.Env, f.env...)
+	if coverageDir != "" {
+		cmd.Env = append(cmd.Env, "GOCOVERDIR="+coverageDir)
+	}
 	return cmd
 }
 
@@ -124,6 +143,11 @@ func (f fixture) start(t *testing.T, password string) func() {
 	// Use cleanup instead of t.Context so we can stop and restart the same database.
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := f.command(ctx, password)
+	if coverageDir != "" {
+		// A graceful exit lets Go write the API subprocess's counters.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		cancel()
@@ -184,6 +208,31 @@ func TestBootstrapAndUserRecoveryCLI(t *testing.T) {
 		t.Fatalf("restart changed the bootstrapped account: %+v", users)
 	}
 	stop()
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		stdin   string
+		exit    int
+		message string
+	}{
+		{"missing command", nil, "", 2, "Recovery commands:"},
+		{"unknown command", []string{"unknown"}, "", 2, "Recovery commands:"},
+		{"missing username", []string{"passwd"}, "", 2, "usage: user passwd <username>"},
+		{"unknown user", []string{"passwd", "unknown"}, "", 1, "lookup:"},
+		{"closed input", []string{"passwd", "admin"}, "", 1, "read password:"},
+		{"weak password", []string{"passwd", "admin"}, "short\n", 1, "at least 8 characters"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := f.command(t.Context(), "", append([]string{"user"}, tc.args...)...)
+			cmd.Stdin = strings.NewReader(tc.stdin)
+			output, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != tc.exit {
+				t.Fatalf("expected exit %d, got %v: %s", tc.exit, err, output)
+			}
+			testkit.RequireContains(t, string(output), tc.message)
+		})
+	}
 	list := f.command(t.Context(), "", "user", "list")
 	output, err := list.CombinedOutput()
 	if err != nil {

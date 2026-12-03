@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"sync"
 
@@ -136,13 +137,15 @@ func (s *WebhookService) Handle(ctx *router.Context) error {
 	// header, so read and unmarshal it ourselves and stay
 	// content-type-agnostic.
 	//
-	// LimitReader caps the buffered body — real distribution envelopes
-	// are a few KB, so 1 MiB is generous headroom while keeping a rogue
-	// loopback caller from forcing an arbitrary-size allocation. An
-	// oversized payload truncates and fails the Unmarshal below as a 400.
-	body, err := io.ReadAll(io.LimitReader(ctx.Request().Body, 1<<20))
+	// Read one extra byte to catch oversized bodies even when their prefix
+	// alone is valid JSON.
+	const maxEventBytes = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(ctx.Request().Body, maxEventBytes+1))
 	if err != nil {
 		return response.ErrBadRequest.WithMessage("read request body")
+	}
+	if len(body) > maxEventBytes {
+		return response.NewBizError(http.StatusRequestEntityTooLarge, 41300, "registry event payload exceeds 1 MiB")
 	}
 	var env registryEventEnvelope
 	if err := json.Unmarshal(body, &env); err != nil {
@@ -215,4 +218,3 @@ func isManifestMediaType(mt string) bool {
 	}
 	return false
 }
-

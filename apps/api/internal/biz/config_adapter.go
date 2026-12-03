@@ -140,7 +140,7 @@ func NewGCConfigFromConf(c *conf.Dockery) GCConfig {
 // materialize a (usually empty) []session.Option. We never pass
 // functional options today; if that changes, extend this wrapper.
 func NewSessionManager(store session.Store, cfg session.Config) *session.Manager {
-	return session.NewManager(store, cfg)
+	return session.NewManager(sessionSnapshotStore{Store: store}, cfg)
 }
 
 // NewSessionConfigFromConf maps the yaml Session section into a

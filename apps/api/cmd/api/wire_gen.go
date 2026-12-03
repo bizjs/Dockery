@@ -34,7 +34,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	userUsecase := biz.NewUserUsecase(userRepo)
 	auditRepo := data.NewAuditRepo(dataData, logger)
 	auditUsecase := biz.NewAuditUsecase(auditRepo, logger)
-	authService := service.NewAuthService(userUsecase, auditUsecase)
+	memoryStore := session.NewMemoryStore()
+	config := biz.NewSessionConfigFromConf(dockery)
+	manager := biz.NewSessionManager(memoryStore, config)
+	authService := service.NewAuthService(userUsecase, auditUsecase, manager)
 	permissionRepo := data.NewPermissionRepo(dataData, logger)
 	permissionUsecase := biz.NewPermissionUsecase(permissionRepo, userRepo)
 	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase)
@@ -56,7 +59,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	registryUpstreamURL := biz.NewRegistryUpstreamURL(dockery)
 	client := biz.NewRegistryFetchClient(tokenIssuer, registryUpstreamURL)
 	repoMetaUsecase := biz.NewRepoMetaUsecase(repoMetaRepo, client, logger)
-	registryService := service.NewRegistryService(userUsecase, permissionUsecase, tokenIssuer, auditUsecase, maintenance, repoMetaUsecase, client, registryUpstreamURL)
+	registryService := service.NewRegistryService(permissionUsecase, tokenIssuer, auditUsecase, maintenance, repoMetaUsecase, client, registryUpstreamURL)
 	entClient := data.ProvideEntClient(dataData)
 	registryPolicyBiz := biz.NewRegistryPolicyBiz(entClient)
 	registryPolicyService := service.NewRegistryPolicyService(registryPolicyBiz, auditUsecase)
@@ -87,9 +90,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 		Admin:          adminService,
 		Webhook:        webhookService,
 	}
-	memoryStore := session.NewMemoryStore()
-	config := biz.NewSessionConfigFromConf(dockery)
-	manager := biz.NewSessionManager(memoryStore, config)
 	httpServer := server.NewHTTPServer(confServer, services, manager, logger)
 	app := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, dockery)
 	return app, func() {

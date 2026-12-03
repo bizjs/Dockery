@@ -14,11 +14,20 @@ On Linux, add `--with-deps` to the Playwright install command if Chromium's syst
 
 | Feature | Integration | E2E |
 | --- | --- | --- |
-| Startup and recovery | Admin bootstrap, restart, legacy SQLite schema upgrade, invalid stored policy and signing config, `user list`, `user passwd`, health, readiness | Image startup, Caddy routing, private callback blocked, persistent registry secret and data |
-| Login and accounts | Session lifecycle, route permissions, user CRUD, password changes, disabled and last-admin checks | Browser login, session and language persistence, admin page denied for a reader, password change, logout, user creation and deletion |
-| Repository authorization | Permission CRUD, catalog filtering, wildcard and multi-scope Docker tokens, challenge realms, JWKS and key persistence, expired JWT rejection | Browser grants a repo pattern, Docker reader can pull and push is denied |
-| Registry | Multi-segment names, tags, details, manifests, blobs, delete and immediate overview refresh, sorting parity for restricted and unrestricted users | Real Docker push and pull, digest verification, browser tag details and delete, updated catalog count, debounced search and bookmarked pagination |
-| Webhooks and cache | Authenticated notifications, replay suppression, burst refresh, recovery after upstream failures, representative tags, startup reconciliation across Registry pages | Distribution delivers callbacks and the catalog API reports the new pull count |
-| Policy and maintenance | Legacy policy persistence, policy changes during writes, concurrent manifest writes, upstream HEAD and PUT failures, GC exclusivity, restart after failure and cache resync | TagGuard rejects a different digest and accepts the same digest, browser validates exceptions, handles policy conflict and loss of connectivity, and runs real GC |
+| Startup and recovery | First boot, restart, legacy SQLite schema migration, invalid stored policy and signing config, recovery CLI success and failure, health, readiness | Image startup and Caddy routing, private callback blocked at the public port, token realm and Registry HTTP secret overrides |
+| Login and accounts | Direct login, cookie attributes, session invalidation after logout or restart, authorization after a role or account change, user CRUD, bcrypt byte limit, concurrent demotions, rollback of failed account updates and deletions | Browser login, session and language persistence, admin page denied for a reader, password change, logout, user creation and deletion |
+| Repository authorization | Permission CRUD and conflicts, catalog filtering, wildcard and multi-scope Docker tokens, challenge realms, JWKS and key persistence, expired JWT rejection | Browser grants a repo pattern, Docker reader can pull and push is denied |
+| Registry | Multi-segment names, manifests and config blobs, multi-platform and partial tag details, shared-digest tag deletion, cache preservation on failed deletion, sorting and paging for restricted and unrestricted users | Docker push and pull, digest verification, blob upload resumes across restart using the persisted Registry HTTP secret, browser tag details and deletion, updated catalog count, search and pagination |
+| Webhooks and cache | Authenticated notifications, malformed and oversized bodies, replay suppression, burst refresh, recovery after upstream failures, representative tags, paginated startup reconciliation | Distribution delivers callbacks and the catalog API reports the new pull count |
+| Policy and maintenance | Legacy policy persistence, concurrent manifest writes, policy changes during writes, invalid or oversized manifests, upstream HEAD and PUT failures, exclusive GC, restart failure, caller cancellation, cleanup options and cache resync | TagGuard rejects a different digest and accepts the same digest, browser validates exceptions and handles policy conflict and loss of connectivity, production image runs Registry GC |
+| Audit | Case-insensitive actor substring, exact action, inclusive time range, stable pagination, invalid queries, success and failure records | Browser displays completed Registry GC in the audit log |
 
-Integration starts the built API binary with real configuration, routing, authentication and temporary SQLite. Distribution HTTP responses and GC subprocesses use fixtures. E2E starts the production Dockerfile output and runs the Docker CLI and Chromium against its public port. Signing-key rotation is a placeholder and currently has an HTTP 501 contract check.
+Integration starts the built API binary with real configuration, routing, authentication and temporary SQLite. Distribution HTTP responses and GC subprocesses use fixtures. E2E starts the production Dockerfile output with the default filesystem storage and runs the Docker CLI and Chromium against its public port. External object stores and TLS termination sit outside this E2E setup. Signing-key rotation currently has an HTTP 501 contract check.
+
+Collect statement coverage from the API subprocesses with a fresh output directory.
+
+```sh
+coverage_dir=$(mktemp -d)
+DOCKERY_TEST_COVERAGE_DIR="$coverage_dir" make test-integration
+go run cmd/covdata percent -i="$coverage_dir"
+```

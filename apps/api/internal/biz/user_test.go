@@ -38,10 +38,10 @@ func (r *fakeUserRepo) GetByID(_ context.Context, id int) (*biz.User, error) {
 }
 func (r *fakeUserRepo) List(_ context.Context) ([]*biz.User, error) { return r.users, nil }
 func (r *fakeUserRepo) Count(_ context.Context) (int, error)        { return len(r.users), nil }
-func (r *fakeUserRepo) CountByRole(_ context.Context, role string) (int, error) {
+func (r *fakeUserRepo) CountEnabledByRole(_ context.Context, role string) (int, error) {
 	n := 0
 	for _, u := range r.users {
-		if u.Role == role {
+		if u.Role == role && !u.Disabled {
 			n++
 		}
 	}
@@ -56,23 +56,22 @@ func (r *fakeUserRepo) SetPassword(_ context.Context, id int, hash string) error
 	}
 	return biz.ErrUserNotFound
 }
-func (r *fakeUserRepo) SetRole(_ context.Context, id int, role string) error {
-	for _, u := range r.users {
-		if u.ID == id {
-			u.Role = role
-			return nil
+func (r *fakeUserRepo) UpdateAccount(ctx context.Context, id int, role *string, disabled *bool) (*biz.User, error) {
+	for i, current := range r.users {
+		if current.ID != id {
+			continue
 		}
-	}
-	return biz.ErrUserNotFound
-}
-func (r *fakeUserRepo) SetDisabled(_ context.Context, id int, d bool) error {
-	for _, u := range r.users {
-		if u.ID == id {
-			u.Disabled = d
-			return nil
+		updated := *current
+		if role != nil {
+			updated.Role = *role
 		}
+		if disabled != nil {
+			updated.Disabled = *disabled
+		}
+		r.users[i] = &updated
+		return &updated, nil
 	}
-	return biz.ErrUserNotFound
+	return nil, biz.ErrUserNotFound
 }
 func (r *fakeUserRepo) Delete(_ context.Context, id int) error {
 	for i, u := range r.users {

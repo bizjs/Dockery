@@ -59,12 +59,12 @@ type AuditListView struct {
 }
 
 type AuditQuery struct {
-	Actor  string `form:"actor" validate:"omitempty,max=64"`
-	Action string `form:"action" validate:"omitempty,max=64"`
-	Since  int64  `form:"since"` // unix seconds inclusive
-	Until  int64  `form:"until"`
-	Limit  int    `form:"limit" validate:"omitempty,min=1,max=500"`
-	Offset int    `form:"offset" validate:"omitempty,min=0"`
+	Actor  string `json:"actor" validate:"omitempty,max=64"`
+	Action string `json:"action" validate:"omitempty,max=64"`
+	Since  int64  `json:"since"` // unix seconds inclusive
+	Until  int64  `json:"until"`
+	Limit  int    `json:"limit" validate:"omitempty,min=1,max=500"`
+	Offset int    `json:"offset" validate:"omitempty,min=0"`
 }
 
 // --- Handlers ---

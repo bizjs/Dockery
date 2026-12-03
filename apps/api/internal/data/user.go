@@ -2,11 +2,11 @@ package data
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"api/internal/biz"
 	"api/internal/data/ent"
+	"api/internal/data/ent/repopermission"
 	"api/internal/data/ent/user"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -73,30 +73,49 @@ func (r *userRepo) Count(ctx context.Context) (int, error) {
 	return r.data.DB().User.Query().Count(ctx)
 }
 
-func (r *userRepo) CountByRole(ctx context.Context, role string) (int, error) {
-	return r.data.DB().User.Query().Where(user.RoleEQ(user.Role(role))).Count(ctx)
+func (r *userRepo) CountEnabledByRole(ctx context.Context, role string) (int, error) {
+	return r.data.DB().User.Query().Where(user.RoleEQ(user.Role(role)), user.DisabledEQ(false)).Count(ctx)
 }
 
 func (r *userRepo) SetPassword(ctx context.Context, id int, passwordHash string) error {
-	return r.data.DB().User.UpdateOneID(id).SetPasswordHash(passwordHash).Exec(ctx)
+	err := r.data.DB().User.UpdateOneID(id).SetPasswordHash(passwordHash).Exec(ctx)
+	if ent.IsNotFound(err) {
+		return biz.ErrUserNotFound
+	}
+	return err
 }
 
-func (r *userRepo) SetRole(ctx context.Context, id int, role string) error {
-	return r.data.DB().User.UpdateOneID(id).SetRole(user.Role(role)).Exec(ctx)
-}
-
-func (r *userRepo) SetDisabled(ctx context.Context, id int, disabled bool) error {
-	return r.data.DB().User.UpdateOneID(id).SetDisabled(disabled).Exec(ctx)
+func (r *userRepo) UpdateAccount(ctx context.Context, id int, role *string, disabled *bool) (*biz.User, error) {
+	update := r.data.DB().User.UpdateOneID(id).SetNillableDisabled(disabled)
+	if role != nil {
+		update.SetRole(user.Role(*role))
+	}
+	updated, err := update.Save(ctx)
+	if ent.IsNotFound(err) {
+		return nil, biz.ErrUserNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return toBizUser(updated), nil
 }
 
 func (r *userRepo) Delete(ctx context.Context, id int) error {
-	if err := r.data.DB().User.DeleteOneID(id).Exec(ctx); err != nil {
+	tx, err := r.data.DB().Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.RepoPermission.Delete().Where(repopermission.HasUserWith(user.IDEQ(id))).Exec(ctx); err != nil {
+		return err
+	}
+	if err := tx.User.DeleteOneID(id).Exec(ctx); err != nil {
 		if ent.IsNotFound(err) {
 			return biz.ErrUserNotFound
 		}
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 func toBizUser(u *ent.User) *biz.User {
@@ -116,7 +135,3 @@ func toBizUser(u *ent.User) *biz.User {
 
 // Compile-time check that *userRepo implements biz.UserRepo.
 var _ biz.UserRepo = (*userRepo)(nil)
-
-// errUnused silences the unused import warning for errors during
-// partial edits; remove if not needed.
-var _ = errors.New

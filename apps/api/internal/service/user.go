@@ -90,6 +90,8 @@ func (s *UserService) Create(ctx *router.Context) error {
 		switch {
 		case errors.Is(err, biz.ErrWeakPassword):
 			return response.ErrBadRequest.WithMessage("password too weak")
+		case errors.Is(err, biz.ErrPasswordTooLong):
+			return response.ErrBadRequest.WithMessage("password exceeds 72 bytes")
 		case errors.Is(err, biz.ErrInvalidRole):
 			return response.ErrBadRequest.WithMessage("invalid role")
 		}
@@ -133,71 +135,54 @@ func (s *UserService) Update(ctx *router.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return err
 	}
-	// Snapshot pre-mutation so we can describe the transition in audit rows.
-	before, err := s.users.GetByID(ctx.Context(), id)
+	if req.Disabled != nil && *req.Disabled && id == sessionUserID(ctx) {
+		return response.ErrBadRequest.WithMessage("cannot disable your own account")
+	}
+	before, after, err := s.users.UpdateAccount(ctx.Context(), id, req.Role, req.Disabled)
 	if err != nil {
-		if errors.Is(err, biz.ErrUserNotFound) {
+		switch {
+		case errors.Is(err, biz.ErrUserNotFound):
 			return response.ErrNotFound
+		case errors.Is(err, biz.ErrLastAdmin):
+			if req.Role != nil && *req.Role != "admin" {
+				return response.ErrBadRequest.WithMessage("cannot demote the last admin")
+			}
+			return response.ErrBadRequest.WithMessage("cannot disable the last enabled admin")
+		case errors.Is(err, biz.ErrInvalidRole):
+			return response.ErrBadRequest.WithMessage("invalid role")
 		}
 		return response.ErrInternal.WithCause(err)
 	}
 	actor := sessionUsername(ctx)
 	ip := ctx.ClientIP()
 
-	if req.Role != nil {
-		if err := s.users.SetRole(ctx.Context(), id, *req.Role); err != nil {
-			switch {
-			case errors.Is(err, biz.ErrUserNotFound):
-				return response.ErrNotFound
-			case errors.Is(err, biz.ErrLastAdmin):
-				return response.ErrBadRequest.WithMessage("cannot demote the last admin")
-			case errors.Is(err, biz.ErrInvalidRole):
-				return response.ErrBadRequest.WithMessage("invalid role")
-			}
-			return response.ErrInternal.WithCause(err)
-		}
-		if before.Role != *req.Role {
-			s.audit.Write(ctx.Context(), biz.AuditEntry{
-				Actor:    actor,
-				Action:   biz.ActionUserRoleChanged,
-				Target:   "user:" + before.Username,
-				ClientIP: ip,
-				Success:  true,
-				Detail:   map[string]any{"from": before.Role, "to": *req.Role},
-			})
-		}
+	if before.Role != after.Role {
+		s.audit.Write(ctx.Context(), biz.AuditEntry{
+			Actor:    actor,
+			Action:   biz.ActionUserRoleChanged,
+			Target:   "user:" + before.Username,
+			ClientIP: ip,
+			Success:  true,
+			Detail:   map[string]any{"from": before.Role, "to": after.Role},
+		})
 	}
-	if req.Disabled != nil {
-		// Admin disabling themselves would lock the UI out on the next
-		// request; reject before it reaches the DB.
-		if *req.Disabled && id == sessionUserID(ctx) {
-			return response.ErrBadRequest.WithMessage("cannot disable your own account")
+	if before.Disabled != after.Disabled {
+		action := biz.ActionUserEnabled
+		if after.Disabled {
+			action = biz.ActionUserDisabled
 		}
-		if err := s.users.SetDisabled(ctx.Context(), id, *req.Disabled); err != nil {
-			return response.ErrInternal.WithCause(err)
-		}
-		if before.Disabled != *req.Disabled {
-			action := biz.ActionUserEnabled
-			if *req.Disabled {
-				action = biz.ActionUserDisabled
-			}
-			s.audit.Write(ctx.Context(), biz.AuditEntry{
-				Actor:    actor,
-				Action:   action,
-				Target:   "user:" + before.Username,
-				ClientIP: ip,
-				Success:  true,
-			})
-		}
+		s.audit.Write(ctx.Context(), biz.AuditEntry{
+			Actor:    actor,
+			Action:   action,
+			Target:   "user:" + before.Username,
+			ClientIP: ip,
+			Success:  true,
+		})
 	}
-	u, err := s.users.GetByID(ctx.Context(), id)
-	if err != nil {
-		return response.ErrInternal.WithCause(err)
-	}
-	return ctx.Success(toUserView(u))
+	return ctx.Success(toUserView(after))
 }
 
-// Delete — admin-only. Cascades repo_permissions (ent edge). Refuses to
+// Delete — admin-only. Removes the account and its repository grants. Refuses to
 // delete the caller's own account (common footgun) and refuses to delete
 // the last remaining admin account (enforced in biz.UserUsecase.Delete).
 func (s *UserService) Delete(ctx *router.Context) error {
@@ -270,8 +255,13 @@ func (s *UserService) SetPassword(ctx *router.Context) error {
 	}
 
 	if err := s.users.SetPassword(ctx.Context(), targetID, req.NewPassword); err != nil {
-		if errors.Is(err, biz.ErrWeakPassword) {
+		switch {
+		case errors.Is(err, biz.ErrUserNotFound):
+			return response.ErrNotFound
+		case errors.Is(err, biz.ErrWeakPassword):
 			return response.ErrBadRequest.WithMessage("password too weak")
+		case errors.Is(err, biz.ErrPasswordTooLong):
+			return response.ErrBadRequest.WithMessage("password exceeds 72 bytes")
 		}
 		return response.ErrInternal.WithCause(err)
 	}

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,10 @@ func installGCScripts(t *testing.T, f fixture) {
 printf '%s %s\n' "$3" "$4" >> gc-order
 if [ "$3" = stop ] && [ -f stop-fails ]; then
   echo 'test supervisor could not stop registry' >&2
+  exit 1
+fi
+if [ "$3" = start ] && [ -f start-fails ]; then
+  echo 'test supervisor could not restart registry' >&2
   exit 1
 fi
 `, 0700)
@@ -117,17 +122,24 @@ func TestGCBlocksConcurrentMaintenanceAndResyncsCatalog(t *testing.T) {
 }
 
 func TestGCFailuresFollowRecoverySequence(t *testing.T) {
+	fullCycle := []string{"stop registry", "garbage-collect --delete-untagged /etc/docker/registry/config.yml", "start registry"}
 	for _, tc := range []struct {
-		name, marker, message string
-		calls                 []string
+		name    string
+		markers []string
+		message string
+		calls   []string
 	}{
-		{"stop fails", "stop-fails", "test supervisor could not stop registry", []string{"stop registry"}},
-		{"collection fails", "collect-fails", "garbage-collect", []string{"stop registry", "garbage-collect --delete-untagged /etc/docker/registry/config.yml", "start registry"}},
+		{"stop fails", []string{"stop-fails"}, "test supervisor could not stop registry", []string{"stop registry"}},
+		{"collection fails", []string{"collect-fails"}, "garbage-collect", fullCycle},
+		{"restart fails", []string{"start-fails"}, "restart registry", fullCycle},
+		{"collection and restart fail", []string{"collect-fails", "start-fails"}, "AND restart failed", fullCycle},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, noUpstream)
 			installGCScripts(t, f)
-			writeFile(t, filepath.Join(f.dir, tc.marker), "", 0600)
+			for _, marker := range tc.markers {
+				writeFile(t, filepath.Join(f.dir, marker), "", 0600)
+			}
 			f.start(t, testkit.AdminPassword)
 			admin := testkit.NewClient(t, "http://"+f.address)
 			testkit.Login(t, admin, "admin", testkit.AdminPassword)
@@ -155,4 +167,64 @@ func TestGCFailuresFollowRecoverySequence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGarbageCollectionCanSkipUntaggedDeletionAndFilesystemPruning(t *testing.T) {
+	f := newFixture(t, noUpstream)
+	installGCScripts(t, f)
+	updateFixtureConfig(t, f, "    timeout_seconds: 10", "    timeout_seconds: 10\n    delete_untagged: false\n    prune_empty_repos: false")
+	empty := filepath.Join(f.dir, "registry-data", "docker", "registry", "v2", "repositories", "empty", "_manifests", "tags")
+	if err := os.MkdirAll(empty, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.start(t, testkit.AdminPassword)
+	admin := testkit.NewClient(t, "http://"+f.address)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+	if result := testkit.Data[gcResult](t, admin.Send(t, http.MethodPost, gcPath, nil, nil, 200)); !result.Success {
+		t.Fatalf("GC failed with both cleanup options disabled: %+v", result)
+	}
+	if calls := gcCommandOrder(t, f); !slices.Equal(calls, []string{"stop registry", "garbage-collect /etc/docker/registry/config.yml", "start registry"}) {
+		t.Fatalf("incorrect GC command sequence: %v", calls)
+	}
+	if _, err := os.Stat(empty); err != nil {
+		t.Fatalf("empty repository must remain when pruning is disabled: %v", err)
+	}
+}
+
+func TestGarbageCollectionCompletesAfterCallerDisconnects(t *testing.T) {
+	f := newFixture(t, noUpstream)
+	installGCScripts(t, f)
+	writeFile(t, filepath.Join(f.dir, "hold-gc"), "", 0600)
+	release := filepath.Join(f.dir, "release-gc")
+	defer func() { _ = os.WriteFile(release, nil, 0600) }()
+	f.start(t, testkit.AdminPassword)
+	admin := testkit.NewClient(t, "http://"+f.address)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, admin.BaseURL+gcPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := make(chan error, 1)
+	go func() {
+		resp, err := admin.HTTP.Do(req)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		completed <- err
+	}()
+	testkit.Await(t, 5*time.Second, "garbage collection enters the registry process", func() bool {
+		_, err := os.Stat(filepath.Join(f.dir, "gc-entered"))
+		return err == nil
+	})
+	cancel()
+	if err := awaitSignal(t, completed, "HTTP cancellation"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled GC request, got %v", err)
+	}
+	writeFile(t, release, "", 0600)
+	testkit.Await(t, 5*time.Second, "the detached GC operation restarts Registry", func() bool {
+		raw, _ := os.ReadFile(filepath.Join(f.dir, "gc-order"))
+		return strings.HasSuffix(string(raw), "start registry\n")
+	})
 }

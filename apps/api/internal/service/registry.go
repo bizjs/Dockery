@@ -24,18 +24,17 @@ import (
 // the Distribution Registry API without having to deal with Docker
 // token auth in the browser.
 //
-//   1. kratoscarf session middleware has already authenticated the user.
-//   2. RegistryService checks the user's Dockery-level permissions
-//      (biz.PermissionUsecase) for each requested operation.
-//   3. For every upstream call, we mint a short-lived (30s) Ed25519 JWT
-//      with admin-level scope and forward the request to the local
-//      distribution daemon on 127.0.0.1:5001; this is safe because
-//      dockery-api is the trust anchor and we've already enforced the
-//      user's actual role/permission at step 2.
-//   4. Responses (or list contents) are passed through to the UI after
-//      optional filtering (catalog is filtered for non-admins).
+//  1. kratoscarf session middleware has already authenticated the user.
+//  2. RegistryService checks the user's Dockery-level permissions
+//     (biz.PermissionUsecase) for each requested operation.
+//  3. For every upstream call, we mint a short-lived (30s) Ed25519 JWT
+//     with admin-level scope and forward the request to the local
+//     distribution daemon on 127.0.0.1:5001; this is safe because
+//     dockery-api is the trust anchor and we've already enforced the
+//     user's actual role/permission at step 2.
+//  4. Responses (or list contents) are passed through to the UI after
+//     optional filtering (catalog is filtered for non-admins).
 type RegistryService struct {
-	users       *biz.UserUsecase
 	perms       *biz.PermissionUsecase
 	tokens      *biz.TokenIssuer
 	audit       *biz.AuditUsecase
@@ -55,7 +54,6 @@ type RegistryService struct {
 // setups with different ports share the same code path as the bundled
 // container (where supervisord starts registry on 127.0.0.1:5001).
 func NewRegistryService(
-	users *biz.UserUsecase,
 	perms *biz.PermissionUsecase,
 	tokens *biz.TokenIssuer,
 	audit *biz.AuditUsecase,
@@ -65,7 +63,6 @@ func NewRegistryService(
 	upstream biz.RegistryUpstreamURL,
 ) *RegistryService {
 	return &RegistryService{
-		users:       users,
 		perms:       perms,
 		tokens:      tokens,
 		audit:       audit,
@@ -93,10 +90,7 @@ type TagsView struct {
 // Catalog proxies /v2/_catalog. Admins see every repository; non-admin
 // users see only repos their permission patterns match.
 func (s *RegistryService) Catalog(ctx *router.Context) error {
-	user, err := s.currentUser(ctx)
-	if err != nil {
-		return err
-	}
+	user := sessionIdentity(ctx.Context())
 
 	status, body, _, err := s.forward(ctx, http.MethodGet, "/v2/_catalog",
 		biz.RegistryAccess{Type: "registry", Name: "catalog", Actions: []string{"*"}})
@@ -180,10 +174,7 @@ type OverviewResponse struct {
 //   - page       — 0-based (default 0)
 //   - page_size  — default 50, clamped to [1, 500]
 func (s *RegistryService) Overview(ctx *router.Context) error {
-	user, err := s.currentUser(ctx)
-	if err != nil {
-		return err
-	}
+	user := sessionIdentity(ctx.Context())
 
 	q := strings.TrimSpace(ctx.Query("q"))
 	sortName := ctx.Query("sort")
@@ -196,6 +187,7 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 	// (see scope.Match Rule 3 / design §7.3).
 	var patterns []string
 	if user.Role != "admin" {
+		var err error
 		patterns, err = s.listPatterns(ctx, user.ID)
 		if err != nil {
 			return response.ErrInternal.WithCause(err)
@@ -261,14 +253,11 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 	if page < 0 {
 		page = 0
 	}
-	start := page * pageSize
-	if start > total {
-		start = total
+	start := total
+	if page <= total/pageSize {
+		start = page * pageSize
 	}
-	end := start + pageSize
-	if end > total {
-		end = total
-	}
+	end := start + min(pageSize, total-start)
 	out := OverviewResponse{
 		Items:    make([]OverviewItem, 0, end-start),
 		Total:    total,
@@ -914,28 +903,10 @@ func (s *RegistryService) GetBlob(ctx *router.Context) error {
 
 // --- internals --------------------------------------------------------
 
-// currentUser returns the full biz.User from the session.
-// Loading from DB each call is fine at this scale; avoids caching
-// staleness after admin updates the user.
-func (s *RegistryService) currentUser(ctx *router.Context) (*biz.User, error) {
-	id := sessionUserID(ctx)
-	if id == 0 {
-		return nil, response.ErrUnauthorized
-	}
-	u, err := s.users.GetByID(ctx.Context(), id)
-	if err != nil {
-		return nil, response.ErrUnauthorized
-	}
-	return u, nil
-}
-
 // authorize rejects the request if the session user cannot perform
 // `action` on repository `name`. Admins always pass.
 func (s *RegistryService) authorize(ctx *router.Context, name, action string) error {
-	user, err := s.currentUser(ctx)
-	if err != nil {
-		return err
-	}
+	user := sessionIdentity(ctx.Context())
 	if user.Role == "admin" {
 		return nil
 	}

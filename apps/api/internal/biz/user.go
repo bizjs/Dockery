@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -29,10 +30,9 @@ type UserRepo interface {
 	GetByID(ctx context.Context, id int) (*User, error)
 	List(ctx context.Context) ([]*User, error)
 	Count(ctx context.Context) (int, error)
-	CountByRole(ctx context.Context, role string) (int, error)
+	CountEnabledByRole(ctx context.Context, role string) (int, error)
 	SetPassword(ctx context.Context, id int, passwordHash string) error
-	SetRole(ctx context.Context, id int, role string) error
-	SetDisabled(ctx context.Context, id int, disabled bool) error
+	UpdateAccount(ctx context.Context, id int, role *string, disabled *bool) (*User, error)
 	Delete(ctx context.Context, id int) error
 }
 
@@ -42,14 +42,16 @@ var (
 	ErrInvalidCredentials = errors.New("user: invalid credentials")
 	ErrAdminPasswordUnset = errors.New("user: admin password required on first launch (set DOCKERY_ADMIN_PASSWORD env or dockery.admin.password in config)")
 	ErrWeakPassword       = errors.New("user: password must be at least 8 characters")
+	ErrPasswordTooLong    = bcrypt.ErrPasswordTooLong
 	ErrInvalidRole        = errors.New("user: role must be one of admin/write/view")
-	ErrLastAdmin          = errors.New("user: cannot demote or delete the last admin account")
+	ErrLastAdmin          = errors.New("user: cannot remove the last enabled admin account")
 )
 
 // UserUsecase owns password hashing, credential verification, and the
 // first-boot admin bootstrap.
 type UserUsecase struct {
-	repo UserRepo
+	repo    UserRepo
+	adminMu sync.Mutex // serializes the last-admin check with account mutations
 }
 
 func NewUserUsecase(repo UserRepo) *UserUsecase {
@@ -106,6 +108,9 @@ func (u *UserUsecase) Create(ctx context.Context, username, password, role strin
 // wrong password, or disabled account) — the caller cannot distinguish
 // these cases, foiling username enumeration.
 func (u *UserUsecase) VerifyCredentials(ctx context.Context, username, password string) (*User, error) {
+	if len(password) > 72 {
+		return nil, ErrInvalidCredentials
+	}
 	user, err := u.repo.GetByUsername(ctx, username)
 	if err != nil {
 		// Run bcrypt against a dummy hash to keep timing flat; otherwise
@@ -149,36 +154,37 @@ func (u *UserUsecase) SetPassword(ctx context.Context, id int, newPassword strin
 	return u.repo.SetPassword(ctx, id, string(hash))
 }
 
-func (u *UserUsecase) SetRole(ctx context.Context, id int, role string) error {
-	if !isValidRole(role) {
-		return ErrInvalidRole
+func (u *UserUsecase) UpdateAccount(ctx context.Context, id int, role *string, disabled *bool) (before, after *User, err error) {
+	if role != nil && !isValidRole(*role) {
+		return nil, nil, ErrInvalidRole
 	}
-	// Guard: demoting the last admin is refused. Check only on admin→
-	// non-admin transitions; everything else skips the lookup.
-	if role != "admin" {
-		target, err := u.repo.GetByID(ctx, id)
-		if err != nil {
-			return err
-		}
-		if target.Role == "admin" {
-			if err := u.ensureNotLastAdmin(ctx); err != nil {
-				return err
-			}
+	u.adminMu.Lock()
+	defer u.adminMu.Unlock()
+	before, err = u.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if role == nil && disabled == nil {
+		return before, before, nil
+	}
+	removesAdmin := (role != nil && *role != "admin") || (disabled != nil && *disabled)
+	if before.Role == "admin" && !before.Disabled && removesAdmin {
+		if err := u.ensureNotLastAdmin(ctx); err != nil {
+			return nil, nil, err
 		}
 	}
-	return u.repo.SetRole(ctx, id, role)
-}
-
-func (u *UserUsecase) SetDisabled(ctx context.Context, id int, disabled bool) error {
-	return u.repo.SetDisabled(ctx, id, disabled)
+	after, err = u.repo.UpdateAccount(ctx, id, role, disabled)
+	return before, after, err
 }
 
 func (u *UserUsecase) Delete(ctx context.Context, id int) error {
+	u.adminMu.Lock()
+	defer u.adminMu.Unlock()
 	target, err := u.repo.GetByID(ctx, id)
 	if err != nil {
 		return err
 	}
-	if target.Role == "admin" {
+	if target.Role == "admin" && !target.Disabled {
 		if err := u.ensureNotLastAdmin(ctx); err != nil {
 			return err
 		}
@@ -186,11 +192,9 @@ func (u *UserUsecase) Delete(ctx context.Context, id int) error {
 	return u.repo.Delete(ctx, id)
 }
 
-// ensureNotLastAdmin refuses the operation if only one admin exists —
-// used before demoting or deleting an admin. The caller must have
-// already confirmed the target is an admin.
+// ensureNotLastAdmin runs under adminMu for mutations to an enabled admin.
 func (u *UserUsecase) ensureNotLastAdmin(ctx context.Context) error {
-	n, err := u.repo.CountByRole(ctx, "admin")
+	n, err := u.repo.CountEnabledByRole(ctx, "admin")
 	if err != nil {
 		return err
 	}

@@ -13,19 +13,17 @@ import (
 // accumulates across nested groups):
 //
 //   - public          — /healthz /readyz /ping /token   (no session)
-//   - /api + session  — /api/auth/login, other /api endpoints gain
-//     session context so handlers can populate it.
+//   - /api/auth/login  — verifies credentials and establishes a session.
 //   - /api + session + RequireSession             — logged-in users.
 //   - /api + session + RequireSession + RequireAdmin — admin only.
 func registerRoutes(r *router.Router, svcs *service.Services, sm *session.Manager) {
 	registerPublicRoutes(r, svcs)
 
-	// All /api/* requests load a session so Login can write into it
-	// and middleware further down can read it.
-	api := r.Group("/api", session.Middleware(sm))
+	api := r.Group("/api")
 	registerAuthRoutes(api, svcs)
-	registerSessionRoutes(api, svcs)
-	registerAdminRoutes(api, svcs)
+	authenticated := api.Group("", session.Middleware(sm), svcs.Auth.RequireSession())
+	registerSessionRoutes(authenticated, svcs)
+	registerAdminRoutes(authenticated, svcs)
 }
 
 // registerPublicRoutes — no authentication, no session loading.
@@ -42,18 +40,14 @@ func registerPublicRoutes(r *router.Router, svcs *service.Services) {
 	r.POST("/api/internal/registry-events", svcs.Webhook.Handle)
 }
 
-// registerAuthRoutes — endpoints that need session context but not
-// a valid authenticated session (login is where the session is
-// populated for the first time).
+// registerAuthRoutes owns initial session creation before writing the response.
 func registerAuthRoutes(api *router.Router, svcs *service.Services) {
 	api.POST("/auth/login", svcs.Auth.Login)
 }
 
 // registerSessionRoutes — must have an authenticated session but no
 // role restriction.
-func registerSessionRoutes(api *router.Router, svcs *service.Services) {
-	g := api.Group("", RequireSession())
-
+func registerSessionRoutes(g *router.Router, svcs *service.Services) {
 	g.POST("/auth/logout", svcs.Auth.Logout)
 	g.GET("/auth/me", svcs.Auth.Me)
 
@@ -79,7 +73,7 @@ func registerSessionRoutes(api *router.Router, svcs *service.Services) {
 
 // registerAdminRoutes — authenticated AND role=admin.
 func registerAdminRoutes(api *router.Router, svcs *service.Services) {
-	g := api.Group("", RequireSession(), RequireAdmin())
+	g := api.Group("", service.RequireAdmin())
 
 	g.GET("/users", svcs.User.List)
 	g.POST("/users", svcs.User.Create)

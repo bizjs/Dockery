@@ -1,6 +1,8 @@
 package server
 
 import (
+	stdhttp "net/http"
+
 	"api/internal/conf"
 	"api/internal/service"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/bizjs/kratoscarf/router"
 	"github.com/bizjs/kratoscarf/validation"
 
+	kratoserrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/middleware/recovery"
 	"github.com/go-kratos/kratos/v2/transport/http"
@@ -28,12 +31,18 @@ import (
 // bypasses the envelope (Docker spec requires its own JSON shape) by
 // writing via ctx.JSON directly.
 func NewHTTPServer(c *conf.Server, svcs *service.Services, sm *session.Manager, logger log.Logger) *http.Server {
+	encodeError := response.NewHTTPErrorEncoder()
 	opts := []http.ServerOption{
 		// Route HTTP transport logs (e.g. "server listening on …")
 		// through the injected logger; tests can feed io.Discard to
 		// stay quiet, production keeps them on stdout.
 		http.Logger(logger),
-		http.ErrorEncoder(response.NewHTTPErrorEncoder()),
+		http.ErrorEncoder(func(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
+			if bindErr := kratoserrors.FromError(err); bindErr.Code == stdhttp.StatusBadRequest && bindErr.Reason == "CODEC" {
+				err = response.ErrBadRequest.WithMessage("invalid request encoding")
+			}
+			encodeError(w, r, err)
+		}),
 		http.Filter(
 			middleware.CORS(),
 			middleware.Secure(middleware.SecureConfig{}),

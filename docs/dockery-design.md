@@ -330,7 +330,7 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 | `/api/registry/{name}/blobs/{digest}` | GET | Session | UI 代理：config blob |
 | `/api/internal/registry-events` | POST | Bearer（共享密钥） | distribution 回调入口；见 §8.6 |
 | `/api/admin/gc` | POST | Session + admin | 触发垃圾回收 |
-| `/api/admin/rotate-signing-key` | POST | Session + admin | 密钥轮换（重启 registry） |
+| `/api/admin/rotate-signing-key` | POST | Session + admin | 当前返回 HTTP 501，轮换流程见 §8.5 |
 | `/api/admin/registry-policy` | GET/PATCH | Session + admin | 读取/动态修改 tag 防覆盖策略；PATCH 带 version 乐观锁 |
 | `/api/audit` | GET | Session + admin | 审计日志查询 |
 
@@ -390,12 +390,9 @@ Authorization: Basic <base64(user:pass)>
 
 分离的好处：UI session 永远出不了 dockery-api；Registry token 即使泄露也 5 分钟过期，且只带对应 scope。
 
-**Session Store 当前实现**：`session.NewMemoryStore` —— 进程内 map。含义：
-- 进程重启 = 所有在线用户被迫重新登录；
-- 单节点部署完全够用（Dockery 本就非 HA）；
-- 横向扩展 / 强制下线需求请在 M4 切 SQLite-backed store（设计 §14 已登记为 open question，v0.1 选了内存）。
+会话保存在 `session.NewMemoryStore` 中，进程重启后用户需重新登录。受保护的请求从 SQLite 读取账号的当前状态和角色。账号禁用、删除或变更角色后，下一次请求按新状态鉴权。
 
-**Logout 限制**：`/api/auth/logout` 仅清空 session 值，不会调 Manager.DestroySession（kratoscarf 目前要求原始 ResponseWriter，biz 层拿不到）。Cookie 本身按 TTL 到期；下一次带老 cookie 的请求会命中一个空 session，被 `RequireSession` 拒绝。等价于"登出"，但不是"立即吊销"。若要严格吊销，M4 换 SQLite store 时一并补足。
+`/api/auth/logout` 删除当前会话并清除浏览器 Cookie。后续请求携带该会话的旧 Cookie 会收到 HTTP 401。
 
 ### 7.2 UI 代理层 JWT 注入流程
 
