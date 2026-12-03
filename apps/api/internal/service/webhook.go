@@ -33,9 +33,9 @@ const seenEventCap = 1024
 // a public route (no session) because distribution dials the endpoint
 // using a Bearer shared secret — sessions don't apply there.
 //
-// The /api/internal/registry-events URL is a convention: nginx routes
+// The /api/internal/registry-events URL is a convention: Caddy routes
 // anything under /api/ to dockery-api, and distribution talks directly
-// to dockery-api via loopback (not through nginx), so "internal" in the
+// to dockery-api directly via loopback, so "internal" in the
 // path is just a marker for humans reading the access log.
 type WebhookService struct {
 	secret *biz.WebhookSecret

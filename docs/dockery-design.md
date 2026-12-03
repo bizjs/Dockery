@@ -16,7 +16,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 - ✅ Web UI：镜像目录、标签、详情（layer history / config / labels / cmd / env / exposed ports）、删除；
 - ✅ 账户系统：用户 / 角色三档（`admin` / `write` / `view`） / per-repo 仓库模式（glob 通配）；
 - ✅ 统一认证：Docker CLI 与 Web UI 共用同一套账户与权限；
-- ✅ 单镜像：nginx + dockery-api + registry 由 supervisord 管控（原计划 s6-overlay，详见 §2.1 与 §13.9）。
+- ✅ 单镜像：Caddy + dockery-api + registry 由 supervisord 管控（原计划 s6-overlay，详见 §2.1 与 §13.9）。
 
 ### 1.4 非目标
 - ❌ 不做 Harbor 级的镜像扫描、签名、复制、webhook 编排；
@@ -33,7 +33,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 ```
                    外部端口 :5001 (host → :5000 container)
                             │
-                         [nginx]
+                         [Caddy]
       ┌─────────────┬─────────────┬────────────────┐
       │             │             │                │
      / 静态       /token       /api/*            /v2/*
@@ -52,14 +52,14 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 **进程管控**：由 **supervisord**（容器 PID 1）编排三个 longrun：
 - `dockery-api`（priority 10）：最先起，写 `jwt-private.pem` 与 `jwt-jwks.json`，监听 `:3001`；
 - `registry`（priority 20）：轮询等待 `jwt-jwks.json` 出现（200ms × 最多 150 次，~30s 超时）再 exec；这是替代 s6-overlay `notification-fd` 的简化版 ready 门闩；
-- `nginx`（priority 30）：上两者就绪后启动；:5000 对外。
+- `caddy`（priority 30）：在 :5000 提供 HTTP 入口，代理尚在启动的服务时返回 502。
 
 当初 ADR 评估过 s6-overlay，实际为减小镜像层与 Alpine 依赖面，切到了 supervisord + 文件轮询。
 
 ### 2.2 两条鉴权路径
 
-**docker CLI 路径**：`docker push/pull` → nginx → registry (401) → nginx → `/token` → dockery-api → Ed25519 签 JWT。普通 `/v2/*` 请求带 JWT 直达 registry；最终的 manifest PUT 经 dockery-api TagGuard，关闭策略时透明转发，开启时验证 push scope、锁定 repo/tag、HEAD 当前 digest 后再决定放行或返回 `409 DENIED`。
-**UI 路径**：浏览器 → nginx → `/api/registry/*` → dockery-api（查 session cookie → 查权限 → 生成短命 JWT 注入）→ registry → 响应回流。
+**docker CLI 路径**：`docker push/pull` → Caddy → registry (401) → Caddy → `/token` → dockery-api → Ed25519 签 JWT。普通 `/v2/*` 请求带 JWT 直达 registry；最终的 manifest PUT 经 dockery-api TagGuard，关闭策略时透明转发，开启时验证 push scope、锁定 repo/tag、HEAD 当前 digest 后再决定放行或返回 `409 DENIED`。
+**UI 路径**：浏览器 → Caddy → `/api/registry/*` → dockery-api（查 session cookie → 查权限 → 生成短命 JWT 注入）→ registry → 响应回流。
 
 两条路径**权限语义完全一致**，来自同一份 `users` + `repo_permissions` 表。
 
@@ -159,10 +159,10 @@ apps/api/
 ```
 docker/rootfs/
 └── etc/
-    ├── nginx/http.d/default.conf     nginx 单入口 :5000 → SPA / /api / /token / /v2
+    ├── caddy/Caddyfile               Caddy 单入口 :5000 → SPA / /api / /token / /v2
     ├── docker/registry/config.yml    registry 配置（auth.token.jwks → /data/config/jwt-jwks.json）
     ├── dockery/config.yaml           dockery-api 容器内配置（:3001，路径指 /data）
-    └── supervisord.conf              三个 [program:*] 段：dockery-api / registry / nginx
+    └── supervisord.conf              三个 [program:*] 段：dockery-api / registry / caddy
 ```
 
 编译产物（`dockery-api`、`registry`）由 Dockerfile 直接 `COPY --from=...` 到 `/usr/local/bin/`，不走 rootfs。
@@ -189,7 +189,7 @@ docker/rootfs/
 | JWT | `golang-jwt/jwt/v5` + `crypto/ed25519` | Registry token 手签，不走 kratoscarf |
 | 密码散列 | `golang.org/x/crypto/bcrypt` | DefaultCost |
 | Registry | `distribution/distribution:3.1.0` | 从官方镜像 COPY 二进制进最终镜像 |
-| 反向代理 | nginx alpine | 统一入口 :5000 |
+| 反向代理 | Caddy | 统一入口 :5000 |
 | 进程管控 | supervisord | Alpine 原生包；轻量依赖编排 + autorestart（替代最初计划的 s6-overlay） |
 | 基础镜像 | alpine:3.20 | 最终运行时 |
 | CI/CD | GitHub Actions → GHCR | 现有 workflow 微调镜像名 |
@@ -311,7 +311,7 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 
 | 路径 | 方法 | 鉴权 | 用途 |
 |---|---|---|---|
-| `/healthz` | GET | 无 | nginx 健康检查 |
+| `/healthz` | GET | 无 | 容器健康检查 |
 | `/readyz` | GET | 无 | API 是否 ready |
 | `/token` | GET | Basic Auth | Docker CLI token realm |
 | `/api/auth/login` | POST | 无 | UI 登录 |
@@ -333,7 +333,7 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 | `/api/admin/registry-policy` | GET/PATCH | Session + admin | 读取/动态修改 tag 防覆盖策略；PATCH 带 version 乐观锁 |
 | `/api/audit` | GET | Session + admin | 审计日志查询 |
 
-`/api/internal/*` 在 nginx 层 `return 404`；真实调用只从容器回环进来（distribution 和 dockery-api 同容器，走 `127.0.0.1:3001`）。
+`/api/internal/*` 在 Caddy 返回 404；真实调用只从容器回环进来（distribution 和 dockery-api 同容器，走 `127.0.0.1:3001`）。
 
 ### 6.2 /token 端点（关键）
 
@@ -472,8 +472,8 @@ Password: ****
 1. PUSH 触发 `PUT /v2/alice/app/blobs/uploads/...`；
 2. registry 401 + `scope="repository:alice/app:pull,push"`；
 3. Docker 调 `/token` 得到含该 scope 的 JWT；
-4. 带 Bearer JWT 重试；blob 上传仍由 nginx 直达 registry；
-5. push 最后的 `PUT /v2/{repo}/manifests/{tag}` 由 nginx 转到 TagGuard；
+4. 带 Bearer JWT 重试；blob 上传由 Caddy 直达 registry；
+5. push 最后的 `PUT /v2/{repo}/manifests/{tag}` 由 Caddy 转到 TagGuard；
 6. 策略关闭时透明转发；开启时本地复验 JWT push scope，并在 repo/tag 锁内 HEAD 当前 digest：不存在或 digest 相同则转发，不同则返回 `409 DENIED`；上游状态不可确认时返回 503（fail closed）。
 
 ### 8.2 UI 登录 + 浏览
@@ -553,7 +553,7 @@ dockery-api 自己对 `/v2/` 的所有调用都走 `internal/util/registryfetch.
 
 ### 9.1 多阶段 Dockerfile（实际）
 
-实际 Dockerfile（`docker/Dockerfile`）是四阶段：
+实际 Dockerfile（`docker/Dockerfile`）是五阶段：
 
 ```dockerfile
 # ============ Stage 1: build web-ui ============
@@ -580,12 +580,16 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /out/dockery-api ./cmd/api
 # ============ Stage 3: registry binary ============
 FROM distribution/distribution:3.1.0 AS registry-src
 
-# ============ Stage 4: runtime ============
+# ============ Stage 4: Caddy binary ============
+FROM caddy:2.11.9-alpine AS caddy-src
+
+# ============ Stage 5: runtime ============
 FROM alpine:3.20
-RUN apk add --no-cache nginx supervisor ca-certificates tzdata
+RUN apk add --no-cache supervisor ca-certificates tzdata
 COPY --from=registry-src /bin/registry /usr/local/bin/registry
 COPY --from=api-builder /out/dockery-api /usr/local/bin/dockery-api
-COPY --from=ui-builder /w/apps/web-ui/dist /usr/share/nginx/html
+COPY --from=caddy-src /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=ui-builder /w/apps/web-ui/dist /srv/dockery
 COPY docker/rootfs/ /
 EXPOSE 5000
 VOLUME /data
@@ -605,7 +609,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 - `dockery-api`（priority 10）：`sh -c 'mkdir -p /data/db /data/config /data/registry && exec dockery-api -conf /etc/dockery'`。mkdir 是为 SQLite 打开 `/data/db/dockery.db` 留出目录（volume 首次挂载为空）。
 - `registry`（priority 20）：轮询等待 `/data/config/jwt-jwks.json` 文件出现（每 200ms 检查一次，上限 ~30s），再 `exec registry serve /etc/docker/registry/config.yml`。这是替代 s6-overlay `notification-fd` 的简化就绪门闩。
-- `nginx`（priority 30）：直接 `nginx -g "daemon off;"`；前两者没起时访问 /api 或 /v2 会短暂 502，这是可接受代价。
+- `caddy`（priority 30）执行 `caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`。API 或 Registry 尚未启动时，对应请求短暂返回 502。
 
 `autorestart=true` 对三者均开启；任一服务进程异常退出都会被 supervisord 拉起。如果需要"任一 critical 服务死掉就整体退容器"的语义，未来可用 `exitcodes` + `startretries=0` 实现。
 
@@ -805,7 +809,7 @@ ports:
 4. **Ed25519** vs RS256 / ES256 —— Ed25519：签名短、性能好、v3.1.0 已修正 JWK thumbprint。
 5. **ent** vs sqlc / gorm —— ent：Kratos 社区默认，schema-as-code，edges 表达关系图直观，生成的 client 类型安全；开发期 `Schema.Create` 自动建表省掉迁移工具链。
 6. **Kratos proto 拆 6 个文件** vs 一个大 proto —— 跳过 proto，直接 kratoscarf 声明路由（M1.3 ⏭️）。
-7. **"/token" 与 "/api/\*" 同进程不同路由组** —— 统一在 dockery-api，nginx 按前缀反代；避免双进程。
+7. **"/token" 与 "/api/\*" 同进程不同路由组** —— 统一在 dockery-api，由 Caddy 按路径反代；避免双进程。
 8. **UI 不直连 /v2/** —— 一律经 `/api/registry/*` 代理；即使 token 签错也有二次裁剪兜底。
 9. **supervisord** vs s6-overlay（实施时换过）—— supervisord 是 Alpine 原生包，减少镜像层；`notification-fd` 语义用"轮询 JWKS 文件是否就绪"200ms × 150 次替代，简化且够用。
 10. **Registry 验签用 `jwks`** 而非 `rootcertbundle`（实施时换过）—— distribution v3.1.0 的 `rootcertbundle` 只识别 CERTIFICATE PEM，会静默丢弃 PUBLIC KEY block；改用 RFC 7517 JWK Set，dockery-api 每次启动从私钥派生并原子覆写 `jwt-jwks.json`。
@@ -815,7 +819,7 @@ ports:
 
 ## 14. 开放问题
 
-- [ ] **TLS**：首版通过 nginx 反代，证书挂载路径约定？letsencrypt 自动化是否 M4 就做？
+- [ ] **TLS** 是否在镜像内集成证书管理？当前部署通过外部反向代理终止 TLS。
 - [ ] **多架构 build**：GHCR workflow 已支持 `linux/amd64,linux/arm64`，Go `CGO_ENABLED=0` + `modernc.org/sqlite` 能覆盖，待验证 arm64 编译通过。
 - [ ] **密钥备份提示**：UI 是否在 admin 首登时强制提示"请备份 `/data/config/jwt-private.pem`"？
 - [x] **session 存储**：v0.1 选定**内存 Store**（单节点够用，进程重启全体重登）。M4 如需强制下线或 HA，再切 SQLite-backed store。

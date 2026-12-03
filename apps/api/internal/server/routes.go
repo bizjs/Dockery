@@ -38,7 +38,7 @@ func registerPublicRoutes(r *router.Router, svcs *service.Services) {
 	// Webhook callback from the upstream distribution registry. Auth'd
 	// via a shared bearer secret (see biz/webhook_secret.go), not session.
 	// Loopback-only in the container image; in remote deployments, the
-	// route should be restricted at the nginx layer too.
+	// public proxy should block this route too.
 	r.POST("/api/internal/registry-events", svcs.Webhook.Handle)
 }
 

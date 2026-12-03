@@ -2,7 +2,7 @@
 #
 # `make dev` builds the all-in-one image from your working tree and runs
 # the full stack (Web UI + dockery-api + distribution registry behind
-# nginx) via docker-compose.dev.yaml. Build-and-run: re-run `make dev`
+# Caddy) via docker-compose.dev.yaml. Build-and-run: re-run `make dev`
 # after code changes to rebuild.
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yaml

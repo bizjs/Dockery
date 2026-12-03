@@ -1,6 +1,6 @@
 # Dockery
 
-自托管 Docker Registry —— **Distribution v3.1.0 + React UI + 账户/权限 + 单镜像**。一个容器跑 registry、API、Web UI，同一个 nginx 端口对外。面向小团队 / 个人开发者。
+自托管 Docker Registry —— **Distribution v3.1.0 + React UI + 账户/权限 + 单镜像**。一个容器运行 registry、API 和 Web UI，由 Caddy 提供统一入口。面向小团队 / 个人开发者。
 
 [English](./README_EN.md) · [部署指南](./docs/deployment.md) · [设计文档](./docs/dockery-design.md) · [变更日志](./CHANGELOG.md)
 
@@ -174,7 +174,7 @@ volumes:
 ```
            外部 :5001 (host → :5000 container)
                        │
-                   [ nginx ]
+                   [ Caddy ]
     ┌────────────┬────────┬────────────┐
     │            │        │            │
    / 静态     /token   /api/*       /v2/*
@@ -193,7 +193,7 @@ volumes:
 ## 本地开发
 
 ```bash
-# 整套后端（api + registry + nginx，:5001，从源码构建）
+# 整套服务（API + Registry + Caddy，宿主机端口 :5001，从源码构建）
 make dev DOCKERY_ADMIN_PASSWORD='change-me'
 
 # 前端热重载（:5173，/api /token /v2 都代理到 :5001）

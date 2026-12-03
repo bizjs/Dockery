@@ -1,0 +1,64 @@
+{
+	admin off
+
+	servers {
+		# Limit stalls without imposing a deadline on the whole upload.
+		timeouts {
+			read_body_idle 15m
+			write_idle 15m
+		}
+	}
+}
+
+(registry_proxy) {
+	header_up Docker-Distribution-API-Version registry/2.0
+	transport http {
+		compression off
+		read_timeout 15m
+		write_timeout 15m
+	}
+}
+
+http://:5000 {
+	log
+
+	header {
+		>X-Content-Type-Options nosniff
+		>X-Frame-Options DENY
+	}
+
+	@internal path /api/internal /api/internal/*
+	@manifest_put {
+		method PUT
+		path_regexp ^/v2/.+/manifests/[^/]+$
+	}
+	@api path /api/* /token /healthz /readyz
+
+	route {
+		# Preserve precedence over the public API and the SPA fallback.
+		respond @internal 404
+		redir /api /api/ 301
+		redir /v2 /v2/ 301
+
+		request_header X-Real-IP {remote_host}
+
+		# Only manifest writes go through TagGuard. Blob traffic streams
+		# directly to Distribution with its original URI and query string.
+		reverse_proxy @manifest_put 127.0.0.1:3001 {
+			import registry_proxy
+		}
+		reverse_proxy /v2/* 127.0.0.1:5001 {
+			import registry_proxy
+		}
+
+		# Compress the UI and JSON API after the registry routes.
+		encode gzip {
+			minimum_length 1024
+		}
+		reverse_proxy @api 127.0.0.1:3001
+
+		root * /srv/dockery
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+}

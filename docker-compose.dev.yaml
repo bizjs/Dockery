@@ -2,7 +2,7 @@
 #
 # Builds the production all-in-one image from your working tree and runs
 # it, so ONE command gives you the complete, fully-functional app — Web
-# UI + dockery-api + distribution registry, fronted by nginx under
+# UI + dockery-api + distribution registry, fronted by Caddy under
 # supervisord — straight from local source. This replaces the old
 # "registry-only container + run api/ui on bare metal" dev flow: no more
 # `make run` + `pnpm dev` + hand-editing `upstream_url`.
@@ -11,7 +11,7 @@
 #   open http://localhost:5001              # first login: admin / changeme
 #
 # Build-and-run (no hot reload): after changing UI or API code, rebuild
-# with the same command — `--build` re-runs the four-stage image build.
+# with the same command — `--build` rebuilds the image.
 #   docker compose -f docker-compose.dev.yaml up --build -d
 #
 # Push/pull go through the same port (add "localhost:5001" to Docker
@@ -22,7 +22,7 @@
 #
 # Single entrypoint by design: the all-in-one image binds dockery-api
 # (:3001) and the registry (:5001) to loopback INSIDE the container —
-# nginx (:5000 → host :5001) is the sole public port. They're not
+# Caddy (:5000 → host :5001) is the sole public port. They're not
 # published to the host on purpose (exposing them would mean weakening
 # the prod image's bind addresses). To poke a service directly while
 # debugging, go through the container:
@@ -47,7 +47,7 @@ services:
     container_name: dockery-dev
     restart: unless-stopped
     ports:
-      # host 5001 → container 5000 (nginx). 5001 dodges macOS AirPlay,
+      # host 5001 → container 5000 (Caddy). 5001 dodges macOS AirPlay,
       # which squats on :5000.
       - "5001:5000"
     environment:

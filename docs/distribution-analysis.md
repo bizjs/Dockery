@@ -89,14 +89,14 @@ Dockery 采用**策略 1 为主**：镜像内置一份 `/etc/docker/registry/con
 | `storage.maintenance.uploadpurging` | 默认 168h（1 周）清未完成上传，保持默认即可 |
 | `storage.maintenance.readonly.enabled` | 给 GC 模式用的运行时开关，由 Dockery API 在触发 GC 时临时改写 + 重启 registry 进程 |
 | `storage.cache.blobdescriptor: inmemory` | 默认开 inmemory 即可；不引入 Redis |
-| `auth.token.realm` | `http://<host>:5000/token`（nginx 反代到 Dockery API 的 `/token` 端点） |
+| `auth.token.realm` | `http://<host>:5000/token`（Caddy 反代到 Dockery API 的 `/token` 端点） |
 | `auth.token.service` | 固定 `dockery`（供 JWT `aud` 校验） |
 | `auth.token.issuer` | 固定 `dockery-api`（供 JWT `iss` 校验） |
 | `auth.token.rootcertbundle` | `/data/config/jwt-public.pem`，Dockery API 启动时写出 |
 | `auth.token.signingalgorithms` | `[EdDSA]`（Ed25519，最现代、最短签名） |
-| `http.addr: 127.0.0.1:5001` | 只监听 loopback，外部走 nginx :5000 |
+| `http.addr: 127.0.0.1:5001` | 只监听 loopback，外部走 Caddy :5000 |
 | `http.secret` | Dockery 首次启动生成随机值写到 `/data/config/registry-secret`，保持稳定 |
-| `http.headers` | 让 nginx 统一处理，registry 这层少做 |
+| `http.headers` | 由 Caddy 统一处理，registry 这层少做 |
 | `http.debug.addr: 127.0.0.1:5002` | 内部健康检查与 Prometheus 用 |
 | `validation.manifests.urls.allow` | 目前不启用；若将来要限制 `urls`，要写 regex 白名单，否则 push 会失败 |
 
@@ -158,7 +158,7 @@ Registry v3 支持 3 种 auth，**全局只能选一**。Dockery 选 **token**�
 ```
 Bearer realm="http://host:5000/token", service="dockery", scope="repository:foo:pull"
 ```
-- `realm`：Token Server URL，nginx 把 `/token` 路由到 Dockery API 的 `:3001/token`
+- `realm`：Token Server URL，Caddy 把 `/token` 路由到 Dockery API 的 `:3001/token`
 - `service`：`dockery`（必须与 JWT `aud` 匹配）
 - `scope`：registry 根据 HTTP method + 请求路径推断出来填进去
 
@@ -286,24 +286,25 @@ UI 后端（属于 Dockery API 内部）代理 UI 的 `/api/registry/*` 请求�
 - 权限逻辑只在一个地方（权限匹配函数同时被 `/token` 和内部代理调用）；
 - UI 看到的数据自动被当前用户权限裁剪（catalog 只列可见的 repo）。
 
-### 4.9 启动顺序与 s6 依赖
+### 4.9 容器启动顺序
 
 ```
 [Dockery API 启动]
   ↓ SQLite migrate
-  ↓ 若 users 空：从 env DOCKERY_ADMIN_USER/DOCKERY_ADMIN_PASS 创建 admin
-  ↓ 若签名密钥缺失：生成 Ed25519 密钥对，写 /data/config/jwt-{private,public}.pem
+  ↓ 若 users 空：从 DOCKERY_ADMIN_USERNAME 和 DOCKERY_ADMIN_PASSWORD 创建初始管理员
+  ↓ 若签名密钥缺失：生成 Ed25519 密钥对，写 /data/config/jwt-private.pem 和 /data/config/jwt-jwks.json
   ↓ 监听 :3001，暴露 /token、/.well-known/jwks.json、/api/*
-  ↓ s6 notify ready
 [Registry 启动]
   ↓ 读 config.yml 的 auth.token
-  ↓ 从 /data/config/jwt-public.pem 加载公钥
+  ↓ 等待签名公钥集和 webhook 密钥就绪
   ↓ 监听 :5001
-[Nginx 启动]
-  ↓ 路由 /token、/api/* → :3001；/v2/* → :5001；/ → dist
+[Caddy 启动]
+  ↓ 拒绝外部 /api/internal/*
+  ↓ 路由 /token、/api/* 和 manifest PUT → :3001
+  ↓ 其余 /v2/* → :5001；/ → dist
 ```
 
-**关键依赖**：registry 启动时必须能读到 `jwt-public.pem`，所以 API 必须先起并写好密钥文件，s6 用 `notification-fd` 让 registry 等 API ready。
+Registry 的启动脚本等待 API 写好 `jwt-jwks.json` 和 `webhook-secret` 后，再启动 Distribution。
 
 ### 4.10 htpasswd 热加载 —— 作为背景知识保留
 
@@ -424,12 +425,12 @@ Registry 自身提供（启用 debug HTTP 后）：
 - `/debug/vars` — expvar（含通知队列深度）
 - `/metrics` — Prometheus（若 `debug.prometheus.enabled: true`）
 
-Dockery 的 s6 readiness：
+可探测以下 HTTP 入口。
 - `api`：HTTP GET `127.0.0.1:3001/healthz` 返回 200。
 - `registry`：HTTP GET `127.0.0.1:5001/v2/` 返回 200 或 401（401 说明 auth 工作正常）。
-- `nginx`：HTTP GET `127.0.0.1:5000/healthz` → nginx 配 `return 200;`。
+- `caddy` 将 `127.0.0.1:5000/healthz` 和 `127.0.0.1:5000/readyz` 代理到 dockery-api。
 
-容器级健康（Dockerfile `HEALTHCHECK`）：打 nginx 那个 `/healthz`，三个进程只要 nginx 通就认为整体通（因为 nginx 就是入口）。
+Dockerfile 的 `HEALTHCHECK` 通过 Caddy 访问 `/healthz`，检查容器入口和 API。
 
 ---
 
@@ -450,11 +451,7 @@ Dockery 的 s6 readiness：
 
 ## 11. HTTP/TLS 策略
 
-Dockery 选择**不在 registry 这层做 TLS**，把 TLS 全部收敛到 nginx（或用户的反代）：
-
-- 容器内部 registry 只监听 `127.0.0.1:5001`，plain HTTP。
-- Nginx 在 5000 上可选 TLS（未来启用），对外给 docker CLI。
-- 好处：证书轮换只需重载 nginx；registry 不参与 cert 管理；letsencrypt 也走 nginx 的常规姿势。
+容器内的 Registry 在 `127.0.0.1:5001` 提供 HTTP，由 Caddy 通过容器端口 `:5000` 代理。生产部署可以用外部反向代理终止 TLS 和管理证书。
 - `http.secret` 仍要配置（哪怕单节点），会影响 URL 签名，Dockery 首次启动生成并持久化到 `/data/config/registry-secret`。
 
 ---
@@ -473,7 +470,7 @@ Dockery 选择**不在 registry 这层做 TLS**，把 TLS 全部收敛到 nginx�
 | GC | 命令行 + 必须 readonly 或停机 | API 封装"维护模式"流程，重启 registry 进程执行 |
 | 事件通知 | 内存队列、at-least-once、会丢 | 订阅加速活动流，不作为唯一事实来源，仍要对账 |
 | 多架构 | OCI index / Docker list 原生支持 | UI 能识别 index 类型，按 platform 分别显示 |
-| TLS | registry 自身可做，但不灵活 | 收敛到 nginx |
+| TLS | registry 自身可做，但不灵活 | 通过外部反向代理终止 TLS |
 | 外部配置 | yaml + env 叠加 | 内置固定 yaml，暴露少数 env 给用户调 |
 
 ---

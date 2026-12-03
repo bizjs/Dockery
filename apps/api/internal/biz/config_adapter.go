@@ -34,7 +34,7 @@ func NewWebhookSecretConfigFromConf(c *conf.Dockery) WebhookSecretConfig {
 
 // RegistryUpstreamURL is the base URL other biz components (reconciler,
 // meta refresher) use for /v2/ calls against the local distribution
-// registry. Defaults to 127.0.0.1:5001 (the in-container nginx-less
+// registry. Defaults to 127.0.0.1:5001 (the in-container direct
 // port); override via `dockery.registry.upstream_url`.
 type RegistryUpstreamURL string
 

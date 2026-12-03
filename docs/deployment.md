@@ -81,7 +81,7 @@ dockery-api 进程按顺序做:
 
 registry 进程通过 supervisord 的 priority=20 在 api 之后启动,启动前会**轮询 `/data/config/jwt-jwks.json`**(200 ms × 150 次,~30 s 超时)。
 
-nginx 最后起,统一暴露容器 `:5000`(对外 host `:5001`)。
+Caddy 最后启动，统一暴露容器 `:5000`(对外 host `:5001`)。
 
 ---
 
@@ -120,7 +120,7 @@ services:
 | 路径 | 类型 | 默认 | 作用 |
 |---|---|---|---|
 | `server.http.network` | string | `tcp` | 绑定协议 |
-| `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(nginx 代理到这里,不要改) |
+| `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(Caddy 代理到这里) |
 | `server.http.timeout` | duration | `5s` | HTTP handler 超时 |
 | `data.database.driver` | string | `sqlite` | 目前只支持 sqlite(modernc) |
 | `data.database.source` | string | 容器: `file:/data/db/dockery.db?cache=shared&_pragma=...` | DSN;pragma 里 WAL 日志模式 + 外键约束必须保留 |
@@ -175,7 +175,7 @@ environment:
 
 | 变量 | 原因 |
 |---|---|
-| `REGISTRY_HTTP_ADDR` | nginx 固定反代 `127.0.0.1:5001` |
+| `REGISTRY_HTTP_ADDR` | Caddy 固定反代 `127.0.0.1:5001` |
 | `REGISTRY_AUTH_TOKEN_ISSUER` | 改就必须同步改 `dockery.token.issuer`,否则验签失败 |
 | `REGISTRY_AUTH_TOKEN_SERVICE` | 同上,对应 `dockery.token.audience` |
 | `REGISTRY_AUTH_TOKEN_JWKS` | 固定 `/data/config/jwt-jwks.json`,和 keystore 输出路径绑死 |
@@ -209,37 +209,11 @@ environment:
 
 ### 5.1 TLS 终端
 
-Dockery 容器内**不做 TLS**(v0.1 没集成 Let's Encrypt)。外面放个反代:
+内置 Caddy 在容器的 `:5000` 提供 HTTP。生产环境可以在宿主机使用另一个 Caddy 实例终止 TLS。将域名解析到宿主机，并开放 TCP 80 和 443。
 
-```nginx
-# /etc/nginx/sites-enabled/dockery
-server {
-    listen 443 ssl http2;
-    server_name registry.example.com;
-
-    ssl_certificate     /etc/letsencrypt/live/registry.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/registry.example.com/privkey.pem;
-
-    # 镜像可能很大 — 取消 body 限制 + 关 buffering
-    client_max_body_size 0;
-    proxy_request_buffering off;
-    proxy_buffering off;
-    proxy_http_version 1.1;
-
-    location / {
-        proxy_pass http://127.0.0.1:5001;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 900s;
-    }
-}
-
-server {
-    listen 80;
-    server_name registry.example.com;
-    return 301 https://$host$request_uri;
+```caddyfile
+registry.example.com {
+    reverse_proxy 127.0.0.1:5001
 }
 ```
 
@@ -271,15 +245,7 @@ dockery:
 ### 5.2 日志 & 监控
 
 - **registry 日志**:`REGISTRY_LOG_LEVEL=info` 足够;排错时临时切 `debug`
-- **Prometheus**:registry 已经在 `127.0.0.1:5002/metrics` 暴露(我们写在 `config.yml` 里);如果要外采,加一行 nginx 反代:
-
-  ```nginx
-  location = /metrics {
-      allow 10.0.0.0/8;
-      deny all;
-      proxy_pass http://127.0.0.1:5002/metrics;
-  }
-  ```
+- **Prometheus** 指标位于容器内的 `127.0.0.1:5002/metrics`。可用 `docker exec dockery wget -qO- http://127.0.0.1:5002/metrics` 查看。对外采集时，应通过受访问控制的入口提供指标。
 
 - **dockery-api 日志**:kratos stdlog 走 stdout,`docker logs dockery` 看就行。结构化 JSON 目前没加。
 

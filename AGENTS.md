@@ -8,7 +8,7 @@ Guidance for Claude Code working in this repository.
 
 - `apps/web-ui/` — React 19 + TypeScript SPA (Vite 8, Tailwind v4, shadcn/ui, React Router v7). All browser code lives here.
 - `apps/api/` — Go 1.25 + Kratos v2 + [kratoscarf](https://github.com/bizjs/kratoscarf) backend. Single static binary (`dockery-api`). ent ORM on SQLite (`modernc.org/sqlite`, no CGO).
-- `docker/` — `Dockerfile` (four-stage: ui-builder / api-builder / registry-src / runtime) and `rootfs/` (nginx, supervisord, registry `config.yml`, api `config.yaml` dropped into the container image).
+- `docker/` — `Dockerfile` builds the UI and API, copies the Distribution and Caddy binaries, and assembles the runtime image with the configuration in `rootfs/`.
 - `docker-compose.dev.yaml` — local build+run of the all-in-one image from source; driven by `make dev`. Binds host `:5001` → container `:5000`, dev-isolated `dockery-dev-data` volume.
 - `docker-compose.ghcr.yml` — consumer-side deploy: pulls the prebuilt `ghcr.io/bizjs/dockery` image instead of building. The README quickstart points here for production.
 - `Makefile` (repo root) — `make dev` / `dev-logs` / `dev-down` / `dev-reset` wrap the dev compose stack.
@@ -63,14 +63,16 @@ Three long-running processes managed by **supervisord** (PID 1, priorities 10/20
 
 1. `dockery-api` (`:3001`) — SQLite at `/data/db/dockery.db`, Ed25519 key at `/data/config/jwt-private.pem`, JWKS at `/data/config/jwt-jwks.json`. Runs first.
 2. `registry` (distribution 3.1.0, `:5001`) — polls for `jwt-jwks.json` + `webhook-secret` (200 ms × ~150, ~30 s timeout) before `exec`; the startup wrapper `sed`-substitutes `__WEBHOOK_SECRET__` into a `/run/registry-config.yml` copy so the baked image never ships a known secret. Validates incoming tokens via `auth.token.jwks`; POSTs `push`/`pull`/`delete` events to `http://127.0.0.1:3001/api/internal/registry-events` via the `notifications.endpoints` block.
-3. `nginx` (`:5000` → host `:5001`) — sole public port. Routes:
-   - `/` → static UI (`/usr/share/nginx/html`)
+3. `caddy` (`:5000` → host `:5001`) — sole public HTTP port. Routes:
+   - `/` → static UI (`/srv/dockery`)
+   - `/api/internal/*` → 404
    - `/api/*`, `/token`, `/healthz`, `/readyz` → `:3001`
+   - `PUT /v2/*/manifests/*` → TagGuard on `:3001`
    - `/v2/*` → `:5001`
 
 Two auth paths share one permission model:
-- **Docker CLI**: `docker push` → nginx → registry returns 401 with `WWW-Authenticate: Bearer realm=…/token` → docker hits `/token` (Basic Auth) → dockery-api signs an Ed25519 JWT with scoped `access` claim → registry verifies via JWKS.
-- **Web UI**: browser → nginx → `/api/registry/*` on dockery-api → (session check) → mints short-lived admin-scoped JWT for itself → forwards to `127.0.0.1:5001` → filters catalog by repo patterns before returning.
+- **Docker CLI**: `docker push` → Caddy → registry returns 401 with `WWW-Authenticate: Bearer realm=…/token` → docker hits `/token` (Basic Auth) → dockery-api signs an Ed25519 JWT with scoped `access` claim → registry verifies via JWKS.
+- **Web UI**: browser → Caddy → `/api/registry/*` on dockery-api → (session check) → mints short-lived admin-scoped JWT for itself → forwards to `127.0.0.1:5001` → filters catalog by repo patterns before returning.
 
 ### Catalog cache (repo_meta)
 

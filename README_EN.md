@@ -1,6 +1,6 @@
 # Dockery
 
-Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/permissions + single image**. One container runs the registry, API, and Web UI behind one nginx port. For small teams and individuals who don't want Harbor.
+Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/permissions + single image**. One container runs the registry, API, and Web UI behind a single Caddy port. For small teams and individuals who don't want Harbor.
 
 [中文](./README.md) · [Deployment guide (CN)](./docs/deployment.md) · [Design doc (CN)](./docs/dockery-design.md) · [Changelog](./CHANGELOG.md)
 
@@ -174,7 +174,7 @@ Layout inside `/data`:
 ```
            external :5001 (host → :5000 container)
                        │
-                   [ nginx ]
+                   [ Caddy ]
     ┌────────────┬────────┬────────────┐
     │            │        │            │
    / static   /token   /api/*       /v2/*
@@ -193,7 +193,7 @@ Three in-container processes managed by supervisord. Full design in [`docs/docke
 ## Local development
 
 ```bash
-# Full backend stack (api + registry + nginx on :5001, built from source)
+# Full stack (API + Registry + Caddy on host port :5001, built from source)
 make dev DOCKERY_ADMIN_PASSWORD='change-me'
 
 # Frontend with hot reload (:5173; /api /token /v2 all proxy to :5001)

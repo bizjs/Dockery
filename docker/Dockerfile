@@ -1,13 +1,14 @@
 # Dockery — all-in-one Docker registry + Web UI + auth.
 #
-# Four-stage build:
+# Five-stage build:
 #   1. ui-builder      — build React app, output dist/
 #   2. api-builder     — build dockery-api Go binary (CGO off, static)
 #   3. registry-src    — pull the official distribution binary
-#   4. runtime         — alpine + nginx + s6-overlay orchestrating all three
+#   4. caddy-src       — pull the official Caddy binary
+#   5. runtime         — alpine + supervisord running API, registry, and Caddy
 #
 # Invoke from repository root:
-#   docker build -f docker/Dockerfile -t dockery:dev .
+#   docker build -f docker/Dockerfile --build-arg APP_VERSION=dev -t dockery:dev .
 
 # ============ Stage 1: web-ui build ============
 # --platform=$BUILDPLATFORM: UI output is static/arch-neutral, so run once
@@ -47,25 +48,28 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 # ============ Stage 3: registry binary ============
 FROM distribution/distribution:3.1.0 AS registry-src
 
-# ============ Stage 4: runtime ============
+# ============ Stage 4: Caddy binary ============
+FROM caddy:2.11.9-alpine AS caddy-src
+
+# ============ Stage 5: runtime ============
 FROM alpine:3.20
 
-# nginx: reverse proxy / static server.
-# supervisor: PID-1 process manager orchestrating api + registry + nginx.
+# supervisor: PID-1 process manager orchestrating api + registry + Caddy.
 # ca-certificates / tzdata: sane defaults for TLS and timestamps.
-RUN apk add --no-cache nginx supervisor ca-certificates tzdata
+RUN apk add --no-cache supervisor ca-certificates tzdata
 
 # Binaries
 COPY --from=registry-src /bin/registry /usr/local/bin/registry
 COPY --from=api-builder /out/dockery-api /usr/local/bin/dockery-api
+COPY --from=caddy-src /usr/bin/caddy /usr/local/bin/caddy
 
 # Static UI
-COPY --from=ui-builder /w/apps/web-ui/dist /usr/share/nginx/html
+COPY --from=ui-builder /w/apps/web-ui/dist /srv/dockery
 
-# Supervisord config, nginx + registry + dockery-api configs.
+# Supervisord, Caddy, registry, and dockery-api configs.
 COPY docker/rootfs/ /
 
-# Single public port: nginx fronts UI, /api/*, /token, /v2/*
+# Single public port: Caddy fronts UI, /api/*, /token, /v2/*
 EXPOSE 5000
 
 # All persistent state lands under /data:
