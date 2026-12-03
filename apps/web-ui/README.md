@@ -64,7 +64,7 @@ src/
 
 Registry requests use same-origin `/api/registry/*` URLs. The Vite development server forwards `/api` to `http://localhost:5001`. Set `APP_VERSION` at build time to control the version displayed in the footer. Local builds default to `dev`.
 
-The standalone UI image expects an all-in-one Dockery service at `http://dockery:5000` on its Docker network. Set `DOCKERY_API_URL` for the `/api/` and `/token` upstream, and `REGISTRY_URL` for the `/v2/` upstream when using a different address.
+The all-in-one Dockery image builds and serves the UI. See the [deployment guide](../../docs/deployment.md).
 
 ## Notes for contributors
 
