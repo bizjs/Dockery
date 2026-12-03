@@ -123,10 +123,6 @@ func (i *TokenIssuer) ExpiresIn() int {
 	return int(i.ttl / time.Second)
 }
 
-// IssuedAt returns the current wall-clock time as the /token response
-// expects ("issued_at"). Callers typically format it in RFC 3339.
-func (i *TokenIssuer) IssuedAt() time.Time { return i.now() }
-
 var (
 	ErrInvalidRegistryToken = errors.New("invalid registry token")
 	ErrRegistryAccessDenied = errors.New("registry access denied")

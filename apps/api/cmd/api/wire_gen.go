@@ -23,7 +23,6 @@ import (
 
 // wireApp assembles the Dockery application.
 func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, logger *slog.Logger) (*application, func(), error) {
-	systemService := service.NewSystemService()
 	dataData, cleanup, err := data.NewData(confData, logger)
 	if err != nil {
 		return nil, nil, err
@@ -36,7 +35,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	permissionRepo := data.NewPermissionRepo(dataData)
 	permissionUsecase := biz.NewPermissionUsecase(permissionRepo, userRepo)
 	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase)
-	permissionService := service.NewPermissionService(permissionUsecase, userUsecase, auditUsecase)
 	keystoreConfig := biz.NewKeystoreConfigFromConf(dockery)
 	keystore, err := biz.NewKeystore(keystoreConfig)
 	if err != nil {
@@ -59,7 +57,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	registryService := service.NewRegistryService(permissionUsecase, tokenIssuer, auditUsecase, maintenance, repoMetaUsecase, client, registryUpstreamURL)
 	entClient := data.ProvideEntClient(dataData)
 	registryPolicyBiz := biz.NewRegistryPolicyBiz(entClient)
-	registryPolicyService := service.NewRegistryPolicyService(registryPolicyBiz, auditUsecase)
 	registryAuthRealm := biz.NewRegistryAuthRealm(dockery)
 	tagGuardService := service.NewTagGuardService(registryPolicyBiz, tokenIssuer, auditUsecase, registryUpstreamURL, registryAuthRealm)
 	tokenService := service.NewTokenService(userUsecase, permissionUsecase, tokenIssuer, auditUsecase)
@@ -67,7 +64,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	reconcilerConfig := biz.NewReconcilerConfigFromConf(dockery)
 	reconciler := biz.NewReconciler(repoMetaUsecase, client, auditUsecase, reconcilerConfig, logger)
 	gcRunner := biz.NewGCRunner(gcConfig, maintenance, auditUsecase, repoMetaUsecase, reconciler, logger)
-	adminService := service.NewAdminService(auditUsecase, gcRunner)
+	adminService := service.NewAdminService(auditUsecase, gcRunner, registryPolicyBiz)
 	webhookSecretConfig := biz.NewWebhookSecretConfigFromConf(dockery)
 	webhookSecret, err := biz.NewWebhookSecret(webhookSecretConfig)
 	if err != nil {
@@ -77,16 +74,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	}
 	webhookService := service.NewWebhookService(webhookSecret, repoMetaUsecase)
 	services := &service.Services{
-		System:         systemService,
-		Auth:           authService,
-		User:           userService,
-		Permission:     permissionService,
-		Registry:       registryService,
-		RegistryPolicy: registryPolicyService,
-		TagGuard:       tagGuardService,
-		Token:          tokenService,
-		Admin:          adminService,
-		Webhook:        webhookService,
+		Auth:     authService,
+		User:     userService,
+		Registry: registryService,
+		TagGuard: tagGuardService,
+		Token:    tokenService,
+		Admin:    adminService,
+		Webhook:  webhookService,
 	}
 	httpServer := server.NewHTTPServer(confServer, services, logger)
 	mainApplication := newApp(httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, dockery)

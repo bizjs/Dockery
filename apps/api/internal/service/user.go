@@ -11,9 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// UserService owns account CRUD for the Dockery identity system.
-// Role is one of admin | write | view; actions on repositories are
-// entirely driven by the role, not stored per-row.
+// UserService manages accounts and their repository grants.
 type UserService struct {
 	users *biz.UserUsecase
 	perms *biz.PermissionUsecase
@@ -291,21 +289,6 @@ func userIDFromPath(ctx *echo.Context) (int, error) {
 	return id, nil
 }
 
-// PermissionService manages repo_permissions rows for write/view users.
-// Admins bypass this table entirely; attempting to grant a permission
-// to an admin is an error.
-type PermissionService struct {
-	perms *biz.PermissionUsecase
-	users *biz.UserUsecase
-	audit *biz.AuditUsecase
-}
-
-func NewPermissionService(perms *biz.PermissionUsecase, users *biz.UserUsecase, audit *biz.AuditUsecase) *PermissionService {
-	return &PermissionService{perms: perms, users: users, audit: audit}
-}
-
-// --- DTOs ---
-
 // GrantPermissionsRequest allows an admin to add multiple patterns in a
 // single round-trip. The server splits the list into one row per pattern
 // and returns the rows that were actually inserted (duplicates on the
@@ -341,9 +324,8 @@ func toPermissionView(p *biz.Permission) PermissionView {
 
 // --- Handlers ---
 
-// ListForUser returns every permission row for a given user (admin-only
-// at the route level). Non-existent user → 404.
-func (s *PermissionService) ListForUser(ctx *echo.Context) error {
+// ListPermissions returns every permission row for the requested user.
+func (s *UserService) ListPermissions(ctx *echo.Context) error {
 	userID, err := userIDFromPath(ctx)
 	if err != nil {
 		return err
@@ -365,11 +347,11 @@ func (s *PermissionService) ListForUser(ctx *echo.Context) error {
 	return httpapi.Success(ctx, PermissionListView{Items: items, Total: len(items)})
 }
 
-// GrantBatch inserts the given patterns for a user. Duplicates on the
+// GrantPermissions inserts the given patterns for a user. Duplicates on the
 // unique (user_id, repo_pattern) index are silently skipped; the
 // response reports only freshly-inserted rows. Targeting an admin
 // user is a 400 — admins don't use this table.
-func (s *PermissionService) GrantBatch(ctx *echo.Context) error {
+func (s *UserService) GrantPermissions(ctx *echo.Context) error {
 	userID, err := userIDFromPath(ctx)
 	if err != nil {
 		return err
@@ -414,8 +396,8 @@ func (s *PermissionService) GrantBatch(ctx *echo.Context) error {
 	return httpapi.Success(ctx, PermissionListView{Items: items, Total: len(items)})
 }
 
-// Update changes the pattern of an existing row.
-func (s *PermissionService) Update(ctx *echo.Context) error {
+// UpdatePermission changes the pattern of an existing row.
+func (s *UserService) UpdatePermission(ctx *echo.Context) error {
 	id, err := permissionIDFromPath(ctx)
 	if err != nil {
 		return err
@@ -444,8 +426,8 @@ func (s *PermissionService) Update(ctx *echo.Context) error {
 	return httpapi.Success(ctx, nil)
 }
 
-// Revoke removes a single permission row.
-func (s *PermissionService) Revoke(ctx *echo.Context) error {
+// RevokePermission removes a single permission row.
+func (s *UserService) RevokePermission(ctx *echo.Context) error {
 	id, err := permissionIDFromPath(ctx)
 	if err != nil {
 		return err

@@ -12,9 +12,9 @@ import (
 )
 
 func registerRoutes(e *echo.Echo, svcs *service.Services) {
-	e.GET("/healthz", svcs.System.Liveness)
-	e.GET("/readyz", svcs.System.Readiness)
-	e.GET("/ping", svcs.System.Ping)
+	e.GET("/healthz", service.Health)
+	e.GET("/readyz", service.Health)
+	e.GET("/ping", service.Ping)
 	e.GET("/token", svcs.Token.Issue)
 	e.POST("/api/internal/registry-events", svcs.Webhook.Handle)
 
@@ -30,14 +30,14 @@ func registerRoutes(e *echo.Echo, svcs *service.Services) {
 	admin.GET("/users/:id", svcs.User.Get)
 	admin.PATCH("/users/:id", svcs.User.Update)
 	admin.DELETE("/users/:id", svcs.User.Delete)
-	admin.GET("/users/:id/permissions", svcs.Permission.ListForUser)
-	admin.POST("/users/:id/permissions", svcs.Permission.GrantBatch)
-	admin.PATCH("/permissions/:id", svcs.Permission.Update)
-	admin.DELETE("/permissions/:id", svcs.Permission.Revoke)
+	admin.GET("/users/:id/permissions", svcs.User.ListPermissions)
+	admin.POST("/users/:id/permissions", svcs.User.GrantPermissions)
+	admin.PATCH("/permissions/:id", svcs.User.UpdatePermission)
+	admin.DELETE("/permissions/:id", svcs.User.RevokePermission)
 	admin.POST("/admin/gc", svcs.Admin.TriggerGC)
 	admin.POST("/admin/rotate-signing-key", svcs.Admin.RotateKey)
-	admin.GET("/admin/registry-policy", svcs.RegistryPolicy.Get)
-	admin.PATCH("/admin/registry-policy", svcs.RegistryPolicy.Update)
+	admin.GET("/admin/registry-policy", svcs.Admin.GetRegistryPolicy)
+	admin.PATCH("/admin/registry-policy", svcs.Admin.UpdateRegistryPolicy)
 	admin.GET("/audit", svcs.Admin.Audit)
 
 	authenticated.GET("/registry/catalog", svcs.Registry.Catalog)

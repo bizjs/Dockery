@@ -13,16 +13,15 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// AdminService hosts endpoints only admins reach: maintenance
-// operations (GC, key rotation — the latter still M4) and audit log
-// queries.
+// AdminService handles registry maintenance, policy and audit endpoints.
 type AdminService struct {
-	audit *biz.AuditUsecase
-	gc    *biz.GCRunner
+	audit  *biz.AuditUsecase
+	gc     *biz.GCRunner
+	policy *biz.RegistryPolicyBiz
 }
 
-func NewAdminService(audit *biz.AuditUsecase, gc *biz.GCRunner) *AdminService {
-	return &AdminService{audit: audit, gc: gc}
+func NewAdminService(audit *biz.AuditUsecase, gc *biz.GCRunner, policy *biz.RegistryPolicyBiz) *AdminService {
+	return &AdminService{audit: audit, gc: gc, policy: policy}
 }
 
 // --- DTOs ---
@@ -37,11 +36,6 @@ type GCResponse struct {
 	DurationMs int64  `json:"duration_ms"`
 	Error      string `json:"error,omitempty"`
 	OutputTail string `json:"output_tail,omitempty"`
-}
-
-type RotateKeyResponse struct {
-	OldFingerprint string `json:"old_fingerprint"`
-	NewFingerprint string `json:"new_fingerprint"`
 }
 
 type AuditEntryView struct {
@@ -172,15 +166,6 @@ func tailLines(s string, n int) string {
 	return s
 }
 
-type RegistryPolicyService struct {
-	policy *biz.RegistryPolicyBiz
-	audit  *biz.AuditUsecase
-}
-
-func NewRegistryPolicyService(policy *biz.RegistryPolicyBiz, audit *biz.AuditUsecase) *RegistryPolicyService {
-	return &RegistryPolicyService{policy: policy, audit: audit}
-}
-
 type RegistryPolicyView struct {
 	PreventTagOverwrite bool     `json:"prevent_tag_overwrite"`
 	OverwriteExclusions []string `json:"overwrite_exclusions"`
@@ -195,7 +180,7 @@ type UpdateRegistryPolicyRequest struct {
 	Version             *int64    `json:"version" validate:"required,min=0"`
 }
 
-func (s *RegistryPolicyService) Get(ctx *echo.Context) error {
+func (s *AdminService) GetRegistryPolicy(ctx *echo.Context) error {
 	p, err := s.policy.Get()
 	if err != nil {
 		return httpapi.ErrInternal.WithCause(err)
@@ -203,7 +188,7 @@ func (s *RegistryPolicyService) Get(ctx *echo.Context) error {
 	return httpapi.Success(ctx, toRegistryPolicyView(p))
 }
 
-func (s *RegistryPolicyService) Update(ctx *echo.Context) error {
+func (s *AdminService) UpdateRegistryPolicy(ctx *echo.Context) error {
 	var req UpdateRegistryPolicyRequest
 	if err := httpapi.BindBody(ctx, &req); err != nil {
 		return err
