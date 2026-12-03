@@ -1,13 +1,12 @@
 import type React from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Globe, Package } from 'lucide-react';
+import { Package } from 'lucide-react';
 
 import { useViewModel } from 'bizify';
 import { LoginViewModel } from './view-model';
-import { LanguageMenuItems } from '@/components/common/LanguageMenuItems';
+import { LanguageMenu } from '@/components/common/LanguageMenu';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import './background.css';
@@ -38,17 +37,7 @@ export default function LoginPage() {
       </div>
 
       <header className="flex items-start justify-end pt-4 sm:pt-6">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="ghost" className="h-11 px-3">
-              <Globe aria-hidden="true" />
-              {t('language')}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <LanguageMenuItems />
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <LanguageMenu />
       </header>
 
       <main className="mx-auto w-full max-w-sm space-y-6 py-6">

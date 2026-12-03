@@ -7,6 +7,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Outlet, Link } from 'react-router';
 import { Package, ExternalLink } from 'lucide-react';
 
+import { LanguageMenu } from '@/components/common/LanguageMenu';
 import { Toaster } from '@/components/ui/sonner';
 import { UserMenu } from './UserMenu';
 
@@ -27,7 +28,7 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
       {/* Header */}
       <header className="bg-header-background text-header-text">
         <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             {/* Logo and Title */}
             <Link to="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
               <Package className="h-8 w-8" />
@@ -35,7 +36,8 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
             </Link>
 
             {/* Navigation Actions */}
-            <div className="flex items-center gap-4">
+            <div className="ml-auto flex min-w-0 max-w-full items-center gap-2 sm:gap-4">
+              <LanguageMenu />
               <UserMenu />
             </div>
           </div>

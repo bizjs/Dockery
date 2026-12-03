@@ -66,6 +66,11 @@ Registry requests use same-origin `/api/registry/*` URLs. The Vite development s
 
 The all-in-one Dockery image builds and serves the UI. See the [deployment guide](../../docs/deployment.md).
 
+## Adding a language
+
+1. Add a JSON catalog in `src/locales/` using `en.json` as the template. Keep the translation keys, interpolation variables, and markup placeholders. Add extra plural forms required by the language.
+2. Import the catalog in `src/i18n.ts` and add it to `locales` with its BCP 47 code and its name in that language. Both language menus and browser language matching use this list.
+
 ## Notes for contributors
 
 - **Adding a page**: create `pages/YourPage/{index.tsx,view-model.ts}`, extend `ViewModelBase` from `bizify`, and add the route in `router.tsx`.

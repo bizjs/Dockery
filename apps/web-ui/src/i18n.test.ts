@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import en from './locales/en.json';
-import zhCN from './locales/zh-CN.json';
 
 const storageKey = 'dockery.language';
 
@@ -24,9 +23,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('keeps translation keys, interpolation, and rich-text placeholders in sync', () => {
-  expect(Object.fromEntries(translationPlaceholders(zhCN)))
-    .toEqual(Object.fromEntries(translationPlaceholders(en)));
+it('checks keys, interpolation, and rich-text placeholders for every configured language', async () => {
+  const { locales } = await import('./i18n');
+  const expected = Object.fromEntries(translationPlaceholders(en));
+  expect(new Set(locales.map(({ code }) => code)).size).toBe(locales.length);
+  for (const { code, translation } of locales) {
+    expect(Object.fromEntries(translationPlaceholders(translation)), code).toMatchObject(expected);
+  }
 });
 
 it('uses the saved language on startup ahead of the browser preference', async () => {

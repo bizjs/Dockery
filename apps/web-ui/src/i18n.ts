@@ -3,19 +3,16 @@ import { initReactI18next } from 'react-i18next';
 import en from './locales/en.json';
 import zhCN from './locales/zh-CN.json';
 
-export const languageOptions = [
-  { code: 'en', label: 'English' },
-  { code: 'zh-CN', label: '简体中文' },
-] as const;
+export const locales = [
+  { code: 'en', label: 'English', translation: en },
+  { code: 'zh-CN', label: '简体中文', translation: zhCN },
+] as const satisfies readonly { code: string; label: string; translation: typeof en }[];
 
-type Language = (typeof languageOptions)[number]['code'];
+type Language = (typeof locales)[number]['code'];
 
 const languageStorageKey = 'dockery.language';
 const fallbackLanguage: Language = 'en';
-const resources = {
-  en: { translation: en },
-  'zh-CN': { translation: zhCN },
-} satisfies Record<Language, { translation: typeof en }>;
+const resources = Object.fromEntries(locales.map(({ code, translation }) => [code, { translation }]));
 
 function readSavedLanguage(): string | null {
   try {
@@ -28,8 +25,11 @@ function readSavedLanguage(): string | null {
 function getInitialLanguage(): Language {
   const { languages, language } = window.navigator;
   for (const preference of [readSavedLanguage(), ...languages, language]) {
-    const base = preference?.split('-')[0].toLowerCase();
-    const match = languageOptions.find(({ code }) => code.split('-')[0] === base);
+    if (!preference) continue;
+    const requested = preference.toLowerCase();
+    const base = requested.split('-')[0];
+    const match = locales.find(({ code }) => code.toLowerCase() === requested)
+      ?? locales.find(({ code }) => code.split('-')[0] === base);
     if (match) return match.code;
   }
   return fallbackLanguage;
@@ -44,7 +44,7 @@ i18n.on('languageChanged', (language) => {
 void i18n.use(initReactI18next).init({
   lng: getInitialLanguage(),
   fallbackLng: fallbackLanguage,
-  supportedLngs: languageOptions.map(({ code }) => code),
+  supportedLngs: locales.map(({ code }) => code),
   resources,
   initAsync: false,
   interpolation: { escapeValue: false },

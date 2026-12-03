@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { LogOut, User as UserIcon, Users as UsersIcon, Key, Wrench, ScrollText, Settings } from 'lucide-react';
 
 import { currentUserViewModel } from '@/hooks/use-current-user';
-import { LanguageMenuItems } from '@/components/common/LanguageMenuItems';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -90,10 +89,10 @@ export function UserMenu() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="gap-2">
+          <Button variant="ghost" size="sm" className="min-w-0 gap-2">
             <UserIcon className="h-4 w-4" />
-            <span>{user.username}</span>
-            <span className="text-xs text-header-accent-text">({t(`userMenu.roles.${user.role}`)})</span>
+            <span className="truncate sm:max-w-40">{user.username}</span>
+            <span className="shrink-0 text-xs text-header-accent-text">({t(`userMenu.roles.${user.role}`)})</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
@@ -131,9 +130,6 @@ export function UserMenu() {
             <Key className="h-4 w-4 mr-2" />
             {t('userMenu.password.title')}
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t('language')}</DropdownMenuLabel>
-          <LanguageMenuItems />
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={doLogout}>
             <LogOut className="h-4 w-4 mr-2" />
