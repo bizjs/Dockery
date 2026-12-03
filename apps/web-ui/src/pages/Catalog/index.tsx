@@ -174,8 +174,8 @@ export default function Catalog() {
                 <TableHead className="px-4">
                   {renderSortButton('name', t('catalog.image'))}
                 </TableHead>
-                <TableHead className="w-40 px-4" title={t('catalog.representativeTagHelp')}>
-                  {t('catalog.representativeTag')}
+                <TableHead className="w-40 px-4" title={t('catalog.latestTagHelp')}>
+                  {t('catalog.latestTag')}
                 </TableHead>
                 <TableHead className="w-24 px-4 text-right">
                   {renderSortButton('tags', t('catalog.tagCount'), 'right')}
