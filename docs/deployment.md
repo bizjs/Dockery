@@ -217,6 +217,8 @@ registry.example.com {
 }
 ```
 
+内置 Caddy 默认以直连对端作为请求来源。需要在审计日志中保留客户端地址时，可在内置 Caddyfile 的 `servers` 中用 `trusted_proxies` 指定实际连接到容器且已清理转发头的前置代理地址。
+
 对应的 docker-compose 覆盖:
 
 ```yaml
