@@ -8,17 +8,14 @@ import (
 	"api/internal/data/ent"
 	"api/internal/data/ent/repopermission"
 	"api/internal/data/ent/user"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type permissionRepo struct {
 	data *Data
-	log  *log.Helper
 }
 
-func NewPermissionRepo(d *Data, logger log.Logger) biz.PermissionRepo {
-	return &permissionRepo{data: d, log: log.NewHelper(log.With(logger, "module", "data/permission"))}
+func NewPermissionRepo(d *Data) biz.PermissionRepo {
+	return &permissionRepo{data: d}
 }
 
 // ListPatternsForUser returns just the repo_pattern strings — biz.scope

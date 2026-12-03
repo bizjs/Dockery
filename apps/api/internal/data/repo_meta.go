@@ -9,22 +9,18 @@ import (
 	"api/internal/data/ent"
 	"api/internal/data/ent/repometa"
 	"api/internal/data/ent/schema"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type repoMetaRepo struct {
 	data *Data
-	log  *log.Helper
 }
 
 // NewRepoMetaRepo wires the ent-backed implementation of
 // biz.RepoMetaRepo. Declared as the biz interface so wire's Bind picks
 // up the correct slot.
-func NewRepoMetaRepo(d *Data, logger log.Logger) biz.RepoMetaRepo {
+func NewRepoMetaRepo(d *Data) biz.RepoMetaRepo {
 	return &repoMetaRepo{
 		data: d,
-		log:  log.NewHelper(log.With(logger, "module", "data/repo_meta")),
 	}
 }
 

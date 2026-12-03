@@ -5,26 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 // GCConfig pins the external-command paths GCRunner shells out to. The
 // defaults target the paths baked into the Dockery container image;
 // tests override via the constructor.
 type GCConfig struct {
-	SupervisorctlBin string        // e.g. /usr/bin/supervisorctl
-	SupervisordConf  string        // e.g. /etc/supervisord.conf
-	RegistryBin      string        // e.g. /usr/local/bin/registry
-	RegistryConf     string        // e.g. /etc/docker/registry/config.yml
-	ServiceName      string        // supervisord program name, e.g. "registry"
-	DeleteUntagged   bool          // pass --delete-untagged to garbage-collect
+	SupervisorctlBin string // e.g. /usr/bin/supervisorctl
+	SupervisordConf  string // e.g. /etc/supervisord.conf
+	RegistryBin      string // e.g. /usr/local/bin/registry
+	RegistryConf     string // e.g. /etc/docker/registry/config.yml
+	ServiceName      string // supervisord program name, e.g. "registry"
+	DeleteUntagged   bool   // pass --delete-untagged to garbage-collect
 	// RegistryRootDir is the filesystem root used by distribution's
 	// filesystem driver (`storage.filesystem.rootdirectory` in its
 	// config.yml, default /data/registry). GCRunner reads this to
@@ -86,7 +85,7 @@ type GCRunner struct {
 	audit      *AuditUsecase
 	meta       *RepoMetaUsecase
 	reconciler *Reconciler
-	log        *log.Helper
+	log        *slog.Logger
 
 	run runner     // swappable for tests
 	mu  sync.Mutex // single-flight lock
@@ -94,11 +93,11 @@ type GCRunner struct {
 
 // NewGCRunner constructs a runner with default exec behaviour. Tests
 // should instead use newGCRunnerWithRunner to inject a fake.
-func NewGCRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase, meta *RepoMetaUsecase, reconciler *Reconciler, logger log.Logger) *GCRunner {
+func NewGCRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase, meta *RepoMetaUsecase, reconciler *Reconciler, logger *slog.Logger) *GCRunner {
 	return newGCRunnerWithRunner(cfg, mode, audit, meta, reconciler, logger, defaultRunner)
 }
 
-func newGCRunnerWithRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase, meta *RepoMetaUsecase, reconciler *Reconciler, logger log.Logger, run runner) *GCRunner {
+func newGCRunnerWithRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase, meta *RepoMetaUsecase, reconciler *Reconciler, logger *slog.Logger, run runner) *GCRunner {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 30 * time.Minute
 	}
@@ -108,7 +107,7 @@ func newGCRunnerWithRunner(cfg GCConfig, mode *Maintenance, audit *AuditUsecase,
 		audit:      audit,
 		meta:       meta,
 		reconciler: reconciler,
-		log:        log.NewHelper(log.With(logger, "module", "biz/gc")),
+		log:        logger.With("module", "biz/gc"),
 		run:        run,
 	}
 }
@@ -187,7 +186,7 @@ func (r *GCRunner) resyncCache(ctx context.Context, actor, clientIP string) {
 	r.reconciler.ReconcileOnce(ctx)
 	repos, err := r.meta.AllRepos(ctx)
 	if err != nil {
-		r.log.Warnf("post-gc cache resync: list repos: %v", err)
+		r.log.Warn("post-GC cache resync could not list repositories", "error", err)
 	}
 	for _, repo := range repos {
 		r.meta.EnqueueRefresh(repo)
@@ -225,7 +224,7 @@ func (r *GCRunner) doRun(ctx context.Context) (string, error) {
 		pruned, err := r.pruneEmptyRepos()
 		if err != nil {
 			// Non-fatal: log + surface in output but don't fail the whole run.
-			r.log.Errorf("prune empty repos: %v", err)
+			r.log.Error("prune empty repos failed", "error", err)
 			pruneOut = "\n\nprune warning: " + err.Error()
 		}
 		if len(pruned) > 0 {
@@ -249,7 +248,7 @@ func (r *GCRunner) doRun(ctx context.Context) (string, error) {
 		return combined, fmt.Errorf("garbage-collect: %w", gcErr)
 	case startErr != nil:
 		// GC succeeded but we couldn't restart — critical: registry is offline.
-		r.log.Errorf("GC succeeded but registry restart failed: %v; output: %s", startErr, startOut)
+		r.log.Error("GC succeeded but registry restart failed", "error", startErr, "output", startOut)
 		return combined + "\n\n--- restart failed (registry is OFFLINE) ---\n" + startOut,
 			fmt.Errorf("restart registry: %w", startErr)
 	}

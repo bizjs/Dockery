@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -11,8 +12,6 @@ import (
 	"api/internal/biz"
 	"api/internal/conf"
 	"api/internal/data"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 // runUserCommand looks up users and resets passwords without starting HTTP.
@@ -21,7 +20,7 @@ import (
 //
 //	dockery-api [-conf PATH] user list
 //	dockery-api [-conf PATH] user passwd <username>
-func runUserCommand(args []string, dataConf *conf.Data, logger log.Logger) int {
+func runUserCommand(args []string, dataConf *conf.Data, logger *slog.Logger) int {
 	if len(args) == 0 || (args[0] != "list" && args[0] != "passwd") {
 		printUserUsage()
 		return 2
@@ -38,7 +37,7 @@ func runUserCommand(args []string, dataConf *conf.Data, logger log.Logger) int {
 	}
 	defer cleanup()
 
-	users := biz.NewUserUsecase(data.NewUserRepo(d, logger))
+	users := biz.NewUserUsecase(data.NewUserRepo(d))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

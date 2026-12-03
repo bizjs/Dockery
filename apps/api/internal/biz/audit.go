@@ -2,8 +2,7 @@ package biz
 
 import (
 	"context"
-
-	"github.com/go-kratos/kratos/v2/log"
+	"log/slog"
 )
 
 // Canonical audit action values. Keeping them as constants stops us
@@ -73,13 +72,13 @@ type AuditRepo interface {
 // business operation that produced it. Query failures do surface.
 type AuditUsecase struct {
 	repo AuditRepo
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewAuditUsecase(repo AuditRepo, logger log.Logger) *AuditUsecase {
+func NewAuditUsecase(repo AuditRepo, logger *slog.Logger) *AuditUsecase {
 	return &AuditUsecase{
 		repo: repo,
-		log:  log.NewHelper(log.With(logger, "module", "biz/audit")),
+		log:  logger.With("module", "biz/audit"),
 	}
 }
 
@@ -90,7 +89,7 @@ func (u *AuditUsecase) Write(ctx context.Context, e AuditEntry) {
 		return
 	}
 	if err := u.repo.Create(ctx, &e); err != nil {
-		u.log.Errorf("audit write failed: action=%s actor=%s err=%v", e.Action, e.Actor, err)
+		u.log.Error("audit write failed", "action", e.Action, "actor", e.Actor, "error", err)
 	}
 }
 

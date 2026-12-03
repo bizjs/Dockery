@@ -6,19 +6,19 @@
 package main
 
 import (
+	"log/slog"
+
 	"api/internal/biz"
 	"api/internal/conf"
 	"api/internal/data"
 	"api/internal/server"
 	"api/internal/service"
 
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
 )
 
-// wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *conf.Dockery, log.Logger) (*kratos.App, func(), error) {
+// wireApp assembles the Dockery application.
+func wireApp(*conf.Server, *conf.Data, *conf.Dockery, *slog.Logger) (*application, func(), error) {
 	panic(wire.Build(
 		server.ProviderSet,
 		data.ProviderSet,

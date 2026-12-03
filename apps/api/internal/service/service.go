@@ -2,7 +2,7 @@ package service
 
 import "github.com/google/wire"
 
-// ProviderSet wires every kratoscarf-router-based service into a single
+// ProviderSet wires every HTTP service into a single
 // Services bundle so the HTTP server receives one dependency instead of
 // a positional list that grows with every new endpoint group.
 var ProviderSet = wire.NewSet(

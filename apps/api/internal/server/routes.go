@@ -1,94 +1,92 @@
 package server
 
 import (
+	"net/http"
+	"regexp"
+
 	"api/internal/service"
 
-	"github.com/bizjs/kratoscarf/auth/session"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
-// registerRoutes wires every Dockery endpoint onto the router.
-//
-// Three-tier grouping layered via kratoscarf router.Group (middleware
-// accumulates across nested groups):
-//
-//   - public          — /healthz /readyz /ping /token   (no session)
-//   - /api/auth/login  — verifies credentials and establishes a session.
-//   - /api + session + RequireSession             — logged-in users.
-//   - /api + session + RequireSession + RequireAdmin — admin only.
-func registerRoutes(r *router.Router, svcs *service.Services, sm *session.Manager) {
-	registerPublicRoutes(r, svcs)
+func registerRoutes(e *echo.Echo, svcs *service.Services) {
+	e.GET("/healthz", svcs.System.Liveness)
+	e.GET("/readyz", svcs.System.Readiness)
+	e.GET("/ping", svcs.System.Ping)
+	e.GET("/token", svcs.Token.Issue)
+	e.POST("/api/internal/registry-events", svcs.Webhook.Handle)
 
-	api := r.Group("/api")
-	registerAuthRoutes(api, svcs)
-	authenticated := api.Group("", session.Middleware(sm), svcs.Auth.RequireSession())
-	registerSessionRoutes(authenticated, svcs)
-	registerAdminRoutes(authenticated, svcs)
+	e.POST("/api/auth/login", svcs.Auth.Login)
+	authenticated := e.Group("/api", svcs.Auth.RequireSession)
+	authenticated.POST("/auth/logout", svcs.Auth.Logout)
+	authenticated.GET("/auth/me", svcs.Auth.Me)
+	authenticated.PUT("/users/:id/password", svcs.User.SetPassword)
+
+	admin := authenticated.Group("", service.RequireAdmin)
+	admin.GET("/users", svcs.User.List)
+	admin.POST("/users", svcs.User.Create)
+	admin.GET("/users/:id", svcs.User.Get)
+	admin.PATCH("/users/:id", svcs.User.Update)
+	admin.DELETE("/users/:id", svcs.User.Delete)
+	admin.GET("/users/:id/permissions", svcs.Permission.ListForUser)
+	admin.POST("/users/:id/permissions", svcs.Permission.GrantBatch)
+	admin.PATCH("/permissions/:id", svcs.Permission.Update)
+	admin.DELETE("/permissions/:id", svcs.Permission.Revoke)
+	admin.POST("/admin/gc", svcs.Admin.TriggerGC)
+	admin.POST("/admin/rotate-signing-key", svcs.Admin.RotateKey)
+	admin.GET("/admin/registry-policy", svcs.RegistryPolicy.Get)
+	admin.PATCH("/admin/registry-policy", svcs.RegistryPolicy.Update)
+	admin.GET("/audit", svcs.Admin.Audit)
+
+	authenticated.GET("/registry/catalog", svcs.Registry.Catalog)
+	authenticated.GET("/registry/overview", svcs.Registry.Overview)
+	registerRegistryRoutes(e, svcs)
 }
 
-// registerPublicRoutes — no authentication, no session loading.
-// The /token endpoint parses its own Basic Auth header and returns
-// the Docker-spec JSON shape via ctx.JSON.
-func registerPublicRoutes(r *router.Router, svcs *service.Services) {
-	svcs.System.Register(r)
-	r.GET("/token", svcs.Token.Issue)
-	r.PUT("/v2/{name:.+}/manifests/{reference}", svcs.TagGuard.PutManifest)
-	// Webhook callback from the upstream distribution registry. Auth'd
-	// via a shared bearer secret (see biz/webhook_secret.go), not session.
-	// Loopback-only in the container image; in remote deployments, the
-	// public proxy should block this route too.
-	r.POST("/api/internal/registry-events", svcs.Webhook.Handle)
+// Repository names can contain slashes. Echo captures the remaining path
+// with a terminal wildcard, then only these exact method and suffix pairs
+// are dispatched. Authorization runs after a route has been recognized.
+func registerRegistryRoutes(e *echo.Echo, svcs *service.Services) {
+	session := svcs.Auth.RequireSession
+	e.Any("/api/registry/*", matchRepositoryRoutes(
+		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/tags$`, session(svcs.Registry.Tags)),
+		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/tags/details$`, session(svcs.Registry.TagDetails)),
+		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.GetManifest)),
+		newRepositoryRoute(http.MethodDelete, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.DeleteManifest)),
+		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/blobs/(?P<digest>[^/]+)$`, session(svcs.Registry.GetBlob)),
+	))
+	e.Any("/v2/*", matchRepositoryRoutes(
+		newRepositoryRoute(http.MethodPut, `^(?P<name>.+)/manifests/(?P<reference>[^/]+)$`, svcs.TagGuard.PutManifest),
+	))
 }
 
-// registerAuthRoutes owns initial session creation before writing the response.
-func registerAuthRoutes(api *router.Router, svcs *service.Services) {
-	api.POST("/auth/login", svcs.Auth.Login)
+type repositoryRoute struct {
+	method  string
+	path    *regexp.Regexp
+	handler echo.HandlerFunc
 }
 
-// registerSessionRoutes — must have an authenticated session but no
-// role restriction.
-func registerSessionRoutes(g *router.Router, svcs *service.Services) {
-	g.POST("/auth/logout", svcs.Auth.Logout)
-	g.GET("/auth/me", svcs.Auth.Me)
-
-	// Self-service password change — handler enforces self-or-admin.
-	g.PUT("/users/{id}/password", svcs.User.SetPassword)
-
-	// UI → upstream-registry proxy.
-	// {name:.+} accepts multi-segment Docker image names like
-	// "demo/hello" or "org/team/svc". gorilla/mux backtracks the greedy
-	// `.+` against the trailing literal (/tags, /manifests, /blobs) so
-	// the match unambiguously resolves.
-	g.GET("/registry/catalog", svcs.Registry.Catalog)
-	g.GET("/registry/overview", svcs.Registry.Overview)
-	g.GET("/registry/{name:.+}/tags", svcs.Registry.Tags)
-	// Aggregated per-tag detail in one call — replaces the browser's
-	// 2N+1 manifest/config fan-out for the TagList page. Distinct
-	// trailing literal (/tags/details) so it can't collide with /tags.
-	g.GET("/registry/{name:.+}/tags/details", svcs.Registry.TagDetails)
-	g.GET("/registry/{name:.+}/manifests/{ref}", svcs.Registry.GetManifest)
-	g.DELETE("/registry/{name:.+}/manifests/{ref}", svcs.Registry.DeleteManifest)
-	g.GET("/registry/{name:.+}/blobs/{digest}", svcs.Registry.GetBlob)
+func newRepositoryRoute(method, path string, handler echo.HandlerFunc) repositoryRoute {
+	return repositoryRoute{method: method, path: regexp.MustCompile(path), handler: handler}
 }
 
-// registerAdminRoutes — authenticated AND role=admin.
-func registerAdminRoutes(api *router.Router, svcs *service.Services) {
-	g := api.Group("", service.RequireAdmin())
-
-	g.GET("/users", svcs.User.List)
-	g.POST("/users", svcs.User.Create)
-	g.GET("/users/{id}", svcs.User.Get)
-	g.PATCH("/users/{id}", svcs.User.Update)
-	g.DELETE("/users/{id}", svcs.User.Delete)
-
-	g.GET("/users/{id}/permissions", svcs.Permission.ListForUser)
-	g.POST("/users/{id}/permissions", svcs.Permission.GrantBatch)
-	g.PATCH("/permissions/{id}", svcs.Permission.Update)
-	g.DELETE("/permissions/{id}", svcs.Permission.Revoke)
-
-	g.POST("/admin/gc", svcs.Admin.TriggerGC)
-	g.POST("/admin/rotate-signing-key", svcs.Admin.RotateKey)
-	g.GET("/admin/registry-policy", svcs.RegistryPolicy.Get)
-	g.PATCH("/admin/registry-policy", svcs.RegistryPolicy.Update)
-	g.GET("/audit", svcs.Admin.Audit)
+func matchRepositoryRoutes(routes ...repositoryRoute) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		for _, route := range routes {
+			if c.Request().Method != route.method {
+				continue
+			}
+			match := route.path.FindStringSubmatch(c.Param("*"))
+			if match == nil {
+				continue
+			}
+			params := c.PathValues()[:0]
+			for i, name := range route.path.SubexpNames()[1:] {
+				params = append(params, echo.PathValue{Name: name, Value: match[i+1]})
+			}
+			c.SetPathValues(params)
+			return route.handler(c)
+		}
+		return echo.ErrNotFound
+	}
 }

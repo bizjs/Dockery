@@ -7,8 +7,6 @@ import (
 
 	"api/internal/conf"
 	"api/internal/util/registryfetch"
-
-	"github.com/bizjs/kratoscarf/auth/session"
 )
 
 // NewKeystoreConfigFromConf maps the protobuf-adjacent Dockery config
@@ -133,35 +131,4 @@ func NewGCConfigFromConf(c *conf.Dockery) GCConfig {
 		cfg.Timeout = time.Duration(g.TimeoutSeconds) * time.Second
 	}
 	return cfg
-}
-
-// NewSessionManager is a variadic-free wrapper around
-// session.NewManager so wire can provide a *Manager without needing to
-// materialize a (usually empty) []session.Option. We never pass
-// functional options today; if that changes, extend this wrapper.
-func NewSessionManager(store session.Store, cfg session.Config) *session.Manager {
-	return session.NewManager(sessionSnapshotStore{Store: store}, cfg)
-}
-
-// NewSessionConfigFromConf maps the yaml Session section into a
-// kratoscarf session.Config. The kratoscarf struct uses camelCase yaml
-// tags internally, but Dockery exposes snake_case through its own conf
-// struct for style consistency — this adapter is the bridge.
-func NewSessionConfigFromConf(c *conf.Dockery) session.Config {
-	maxAge := time.Duration(c.Session.TTLHours) * time.Hour
-	if maxAge <= 0 {
-		maxAge = 7 * 24 * time.Hour
-	}
-	name := c.Session.CookieName
-	if name == "" {
-		name = "dockery_session"
-	}
-	return session.Config{
-		MaxAge:     maxAge,
-		CookieName: name,
-		CookiePath: "/",
-		Secure:     c.Session.CookieSecure,
-		HTTPOnly:   true,
-		SameSite:   "lax",
-	}
 }

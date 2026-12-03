@@ -8,19 +8,16 @@ import (
 	"api/internal/data/ent"
 	"api/internal/data/ent/repopermission"
 	"api/internal/data/ent/user"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type userRepo struct {
 	data *Data
-	log  *log.Helper
 }
 
 // NewUserRepo adapts ent's generated User client to the biz.UserRepo
 // interface so biz/ never imports ent directly.
-func NewUserRepo(d *Data, logger log.Logger) biz.UserRepo {
-	return &userRepo{data: d, log: log.NewHelper(log.With(logger, "module", "data/user"))}
+func NewUserRepo(d *Data) biz.UserRepo {
+	return &userRepo{data: d}
 }
 
 func (r *userRepo) Create(ctx context.Context, username, passwordHash, role string) (*biz.User, error) {

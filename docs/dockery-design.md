@@ -78,7 +78,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 dockery/
 ├── apps/
 │   ├── web-ui/              React 前端（现有 web-ui 迁入）
-│   └── api/                 Go / Kratos + kratoscarf 后端
+│   └── api/                 Go / Echo 后端
 ├── docker/
 │   ├── Dockerfile           一体化镜像（多阶段）
 │   ├── entrypoint.sh
@@ -96,60 +96,21 @@ dockery/
 └── .github/workflows/build-and-push.yml
 ```
 
-### 3.2 apps/api（Kratos 标准 Layout）
+### 3.2 apps/api（Echo HTTP 服务）
 
 ```
 apps/api/
-├── api/dockery/v1/               Proto 契约，按业务拆分
-│   ├── auth.proto                /api/auth/{login,logout,me,refresh}
-│   ├── user.proto                /api/users/*
-│   ├── permission.proto          /api/permissions/*
-│   ├── registry.proto            /api/registry/*  (UI 代理)
-│   ├── token.proto               /token  (Docker CLI realm)
-│   └── admin.proto               /api/admin/* (GC、密钥轮换)
-├── cmd/dockery-api/
-│   ├── main.go
-│   ├── wire.go
-│   └── wire_gen.go
-├── configs/
-│   └── config.yaml               默认配置（env 覆盖）
+├── cmd/api/                      启动、Wire 装配、账号恢复命令
+├── configs/config.yaml           本地配置
 ├── internal/
-│   ├── conf/conf.proto           配置 schema
-│   ├── server/
-│   │   ├── http.go               Kratos HTTP + kratoscarf router 装配
-│   │   └── health.go             /healthz、/readyz
-│   ├── service/                  Proto 接口实现（薄 DTO 层）
-│   │   ├── auth.go
-│   │   ├── user.go
-│   │   ├── permission.go
-│   │   ├── registry.go
-│   │   ├── token.go              /token 端点（Basic Auth）
-│   │   └── admin.go
-│   ├── biz/                      业务逻辑（usecase）
-│   │   ├── user.go
-│   │   ├── permission.go         Scope 求交集 + glob 匹配
-│   │   ├── token.go              JWT 签发 / 校验
-│   │   ├── keystore.go           Ed25519 密钥生成与加载
-│   │   ├── registry_proxy.go     UI 代理上游 registry
-│   │   └── maintenance.go        GC 流程 / 密钥轮换
-│   ├── data/                     SQLite + 文件访问
-│   │   ├── data.go               ent client 初始化 + 自动建表
-│   │   ├── user.go               ent 查询封装成 biz repo 接口
-│   │   ├── permission.go
-│   │   ├── audit.go
-│   │   ├── keystore.go           jwt-*.pem 读写
-│   │   └── ent/                  ent 代码仓
-│   │       ├── schema/           Schema 定义（手写）
-│   │       │   ├── user.go
-│   │       │   ├── repopermission.go
-│   │       │   └── auditlog.go
-│   │       ├── generate.go       //go:generate entc generate ./schema
-│   │       └── (生成的 client.go / user.go / 等)
-│   └── pkg/
-│       └── scope/                Scope 字符串解析
-├── third_party/                  googleapis 等
-├── Makefile                      kratos / wire / ent / proto 快捷命令
-├── openapi.yaml                  由 proto 生成，给前端消费
+│   ├── conf/                     YAML 配置加载与类型
+│   ├── server/                   Echo 路由、HTTP 中间件与进程生命周期
+│   ├── httpapi/                  请求绑定、字段校验、API 响应
+│   ├── service/                  HTTP handler、Web 会话、TagGuard
+│   ├── biz/                      用户、授权、签名、缓存、GC 等用例
+│   ├── data/                     SQLite、ent 和仓储实现
+│   └── util/                     Scope 解析、Registry HTTP 客户端
+├── Makefile                      构建、测试、生成 ent 与 Wire
 ├── go.mod
 └── go.sum
 ```
@@ -180,13 +141,13 @@ docker/rootfs/
 | 前端状态 | `bizify` ViewModel | 现有 |
 | 前端构建 | Vite 8（Rolldown） | 现有 |
 | 前端路由 | React Router v7 | 现有 |
-| 前后端类型同步 | `openapi.yaml` → `openapi-typescript` | Kratos 生成 → 前端消费 |
+| HTTP 接口类型 | Go DTO、TypeScript service 类型 | 集成测试和浏览器 E2E 验证 HTTP 契约 |
 | 后端语言 | Go 1.25+ | 单静态二进制 |
-| 后端框架 | Kratos v2 + kratoscarf | kratoscarf 提供 router / validation / response / session |
+| 后端框架 | Echo v5 | 路由和中间件由 Echo 提供，校验使用 go-playground/validator |
 | 数据库 | SQLite (纯 Go) | `modernc.org/sqlite`，无 CGO，Alpine 静态编译友好 |
-| ORM | ent (entgo.io/ent) | Facebook 出品，Kratos 推荐；schema-as-code，图式查询 |
+| ORM | ent (entgo.io/ent) | schema-as-code，图式查询 |
 | 迁移 | ent 自带 `Schema.Create` + Atlas | 开发期自动建表；生产可生成 SQL 脚本审查后上 |
-| JWT | `golang-jwt/jwt/v5` + `crypto/ed25519` | Registry token 手签，不走 kratoscarf |
+| JWT | `golang-jwt/jwt/v5` + `crypto/ed25519` | 签发符合 Distribution 协议的 Registry token |
 | 密码散列 | `golang.org/x/crypto/bcrypt` | DefaultCost |
 | Registry | `distribution/distribution:3.1.0` | 从官方镜像 COPY 二进制进最终镜像 |
 | 反向代理 | Caddy | 统一入口 :5000 |
@@ -358,13 +319,12 @@ Authorization: Basic <base64(user:pass)>
 {"token":"<JWT>","access_token":"<JWT>","expires_in":300,"issued_at":"2026-04-18T10:00:00Z"}
 ```
 
-### 6.3 错误响应格式（kratoscarf 统一）
+### 6.3 API 错误响应格式
 
 ```json
 {
   "code": 40101,
-  "message": "invalid credentials",
-  "data": null
+  "message": "invalid credentials"
 }
 ```
 
@@ -373,7 +333,7 @@ Authorization: Basic <base64(user:pass)>
 - `40xxx` 客户端错误（400 族 + 具体业务码）
 - `50xxx` 服务端错误
 
-对应 Docker Registry 返回的标准错误（401 UNAUTHORIZED 等）由 `/v2/*` 原样透传，不套 kratoscarf 信封，保持 registry 协议兼容。
+字段校验失败时 `data` 带字段错误列表。Docker 客户端的 `/token` 和 `/v2/*` 使用 Distribution 协议规定的响应格式。
 
 ---
 
@@ -386,11 +346,11 @@ Authorization: Basic <base64(user:pass)>
 | 类别 | 介质 | 用途 | 签发者 | 验签 / 解析方 |
 |---|---|---|---|---|
 | **Registry Token** | Ed25519 JWT（私钥签） | docker CLI / UI 代理访问 /v2/ | `biz/token.go:IssueRegistryToken` | Registry 本身（读 `jwt-jwks.json`） |
-| **UI Session** | 不透明 session ID（HttpOnly cookie `dockery_session`） | Web UI 会话 | kratoscarf `auth/session` + `session.NewManager` | dockery-api 内存 Store 查表 |
+| **UI Session** | 不透明 session ID（HttpOnly cookie `dockery_session`） | Web UI 会话 | dockery-api | 进程内会话表 |
 
 分离的好处：UI session 永远出不了 dockery-api；Registry token 即使泄露也 5 分钟过期，且只带对应 scope。
 
-会话保存在 `session.NewMemoryStore` 中，进程重启后用户需重新登录。受保护的请求从 SQLite 读取账号的当前状态和角色。账号禁用、删除或变更角色后，下一次请求按新状态鉴权。
+会话保存在进程内，登录时签发新的会话 ID，进程重启后用户需重新登录。受保护的请求从 SQLite 读取账号的当前状态和角色。账号禁用、删除或变更角色后，下一次请求按新状态鉴权。
 
 `/api/auth/logout` 删除当前会话并清除浏览器 Cookie。后续请求携带该会话的旧 Cookie 会收到 HTTP 401。
 
@@ -400,14 +360,14 @@ Authorization: Basic <base64(user:pass)>
 UI (带 session cookie)
   → GET /api/registry/catalog
 dockery-api:
-  1. kratoscarf session middleware 校验 cookie → 得到 user
+  1. RequireSession 校验 Cookie → 读取当前账号
   2. biz.registry_proxy.ProxyCatalog(user):
        scope := "registry:catalog:*"
        granted := permission.Match(user, scope)    // admin 直通
        token := biz.token.IssueRegistryToken(user, granted, 30*time.Second)
        resp := http.Get("http://127.0.0.1:5001/v2/_catalog", Bearer token)
        filter(resp, user)                           // 二次裁剪：只返回 user 可见的 repo
-  3. ctx.Success(filtered)
+  3. 返回带业务响应封装的仓库列表
 ```
 
 **二次裁剪**是安全兜底：即使某天 token 签错，API 层仍不会把用户没权的 repo 透给 UI。
@@ -646,7 +606,7 @@ ports:
 
 ## 11. 实施里程碑
 
-以下把"用户创建项目框架" 与 "Claude 协助填充" 分开标注。状态标识：
+本节保留原型阶段记录。当前使用 Echo v5，启动与接口以第 3、6、7 节及集成测试为准。状态标识：
 ✅ 完成　⏳ 进行中　⬜ 未开始　⏭️ 跳过（有替代）
 
 ### 进度速查（截至 2026-04-19）

@@ -33,9 +33,22 @@ func TestHTTPContracts(t *testing.T) {
 	if data := testkit.Data[map[string]string](t, resp); data["pong"] != "hello" {
 		t.Fatalf("query binding: got %v", data)
 	}
-	assertBusinessError(t, c.Send(t, "GET", "/ping", nil, nil, 422), 0)
+	invalid := c.Send(t, "GET", "/ping", nil, nil, 422)
+	assertBusinessError(t, invalid, 42200)
+	type fieldError struct{ Field, Rule, Message string }
+	if fields := testkit.Decode[struct{ Data []fieldError }](t, invalid.Body).Data; !slices.Equal(fields, []fieldError{{"name", "required", "is required"}}) {
+		t.Fatalf("invalid input lost its field errors: %+v", fields)
+	}
+	id := http.Header{"X-Request-ID": {"dockery-contract"}}
+	if got := c.Send(t, "GET", "/ping?name=hello", nil, id, 200).Header.Get("X-Request-ID"); got != "dockery-contract" {
+		t.Fatalf("request ID was not propagated: %q", got)
+	}
+	if got := c.Send(t, "GET", "/ping?name=hello", nil, nil, 200).Header.Get("X-Request-ID"); got == "" {
+		t.Fatal("request ID was not generated")
+	}
 	assertBusinessError(t, c.Send(t, "POST", "/api/auth/login", map[string]string{}, nil, 422), 0)
 	c.Send(t, "GET", "/unregistered-route", nil, nil, 404)
+	c.Send(t, "POST", "/healthz", nil, nil, 404)
 }
 
 func TestProtectedRoutes(t *testing.T) {
@@ -57,6 +70,7 @@ func TestProtectedRoutes(t *testing.T) {
 		{"GET", "/api/registry/org/team/app/tags", false},
 		{"GET", "/api/registry/org/team/app/tags/details", false},
 		{"GET", "/api/registry/org/team/app/manifests/latest", false},
+		{"GET", "/api/registry/org/manifests/app/manifests/latest", false},
 		{"DELETE", "/api/registry/org/team/app/manifests/latest", false},
 		{"GET", "/api/registry/org/team/app/blobs/sha256:abc", false},
 		{"GET", "/api/users", true},
@@ -82,6 +96,9 @@ func TestProtectedRoutes(t *testing.T) {
 			}
 		})
 	}
+	anonymous.Send(t, "POST", "/api/registry/org/team/app/tags", nil, nil, 404)
+	anonymous.Send(t, "GET", "/api/registry/org/team/app/tags/details/not-a-route", nil, nil, 404)
+	anonymous.Send(t, "PUT", "/v2/org/team/app/blobs/uploads/unknown", nil, nil, 404)
 	viewer.Send(t, "POST", "/api/auth/logout", nil, nil, 200)
 	viewer.Send(t, "GET", "/api/auth/me", nil, nil, 401)
 }

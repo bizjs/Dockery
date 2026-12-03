@@ -7,18 +7,15 @@ import (
 	"api/internal/biz"
 	"api/internal/data/ent"
 	"api/internal/data/ent/auditlog"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type auditRepo struct {
 	data *Data
-	log  *log.Helper
 }
 
 // NewAuditRepo adapts ent's AuditLog client to biz.AuditRepo.
-func NewAuditRepo(d *Data, logger log.Logger) biz.AuditRepo {
-	return &auditRepo{data: d, log: log.NewHelper(log.With(logger, "module", "data/audit"))}
+func NewAuditRepo(d *Data) biz.AuditRepo {
+	return &auditRepo{data: d}
 }
 
 func (r *auditRepo) Create(ctx context.Context, e *biz.AuditEntry) error {

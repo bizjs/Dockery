@@ -10,9 +10,6 @@ data:
   database:
     driver: sqlite
     source: file:/data/db/dockery.db?cache=shared&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)
-  # Redis section retained for conf-proto schema compatibility only.
-  redis:
-    addr: ""
 dockery:
   keystore:
     private_path: /data/config/jwt-private.pem

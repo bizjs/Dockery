@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	"api/internal/biz"
+	"api/internal/httpapi"
 
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 // AdminService hosts endpoints only admins reach: maintenance
@@ -77,16 +77,16 @@ type AuditQuery struct {
 // GC failures (supervisorctl missing, registry binary error, etc.) are
 // surfaced as 200 with success=false + error + output_tail rather than
 // a bare 500 — the underlying command output is the only useful
-// diagnostic, and dropping it behind kratoscarf's generic
+// diagnostic, and dropping it behind a generic
 // "internal server error" frustrated the operator case this endpoint
 // exists to serve.
 //
 // See biz/gc.go for the orchestration details.
-func (s *AdminService) TriggerGC(ctx *router.Context) error {
-	result, err := s.gc.Run(ctx.Context(), sessionUsername(ctx), ctx.ClientIP())
+func (s *AdminService) TriggerGC(ctx *echo.Context) error {
+	result, err := s.gc.Run(ctx.Request().Context(), sessionUsername(ctx), ctx.RealIP())
 	if err != nil {
 		if errors.Is(err, biz.ErrGCAlreadyRunning) {
-			return response.NewBizError(http.StatusConflict, 40901, "gc already in progress")
+			return httpapi.NewError(http.StatusConflict, 40901, "gc already in progress")
 		}
 		resp := GCResponse{
 			Success: false,
@@ -96,9 +96,9 @@ func (s *AdminService) TriggerGC(ctx *router.Context) error {
 			resp.DurationMs = result.Duration.Milliseconds()
 			resp.OutputTail = tailLines(result.Output, 40)
 		}
-		return ctx.Success(resp)
+		return httpapi.Success(ctx, resp)
 	}
-	return ctx.Success(GCResponse{
+	return httpapi.Success(ctx, GCResponse{
 		Success:    true,
 		DurationMs: result.Duration.Milliseconds(),
 		OutputTail: tailLines(result.Output, 40),
@@ -110,19 +110,19 @@ func (s *AdminService) TriggerGC(ctx *router.Context) error {
 // supervisorctl so the new public key is loaded. All previously issued
 // registry tokens become invalid immediately — users must re-login
 // on both UI and docker CLI.
-func (s *AdminService) RotateKey(ctx *router.Context) error {
+func (s *AdminService) RotateKey(ctx *echo.Context) error {
 	// TODO(M4)
 	return errNotImplemented()
 }
 
 // Audit returns a filtered slice of the audit_log table, most recent
 // first. Limit defaults to 100 and is capped at 500.
-func (s *AdminService) Audit(ctx *router.Context) error {
+func (s *AdminService) Audit(ctx *echo.Context) error {
 	var q AuditQuery
-	if err := ctx.BindQuery(&q); err != nil {
+	if err := httpapi.BindQuery(ctx, &q); err != nil {
 		return err
 	}
-	rows, total, err := s.audit.Query(ctx.Context(), biz.AuditFilter{
+	rows, total, err := s.audit.Query(ctx.Request().Context(), biz.AuditFilter{
 		Actor:  q.Actor,
 		Action: q.Action,
 		Since:  q.Since,
@@ -131,7 +131,7 @@ func (s *AdminService) Audit(ctx *router.Context) error {
 		Offset: q.Offset,
 	})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	items := make([]AuditEntryView, 0, len(rows))
 	for _, r := range rows {
@@ -147,7 +147,7 @@ func (s *AdminService) Audit(ctx *router.Context) error {
 			Detail:   r.Detail,
 		})
 	}
-	return ctx.Success(AuditListView{Items: items, Total: total})
+	return httpapi.Success(ctx, AuditListView{Items: items, Total: total})
 }
 
 // tailLines returns the last N lines of s. Used to keep GC response

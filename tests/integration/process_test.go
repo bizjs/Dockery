@@ -61,11 +61,12 @@ type fixture struct {
 	dir     string
 	address string
 	env     []string
+	config  string
 }
 
 func newFixture(t *testing.T, upstream string) fixture {
 	t.Helper()
-	f := fixture{dir: t.TempDir(), address: testkit.LoopbackAddress(t)}
+	f := fixture{dir: t.TempDir(), address: testkit.LoopbackAddress(t), config: "config.yaml"}
 	writeFile(t, filepath.Join(f.dir, "supervisorctl"), "#!/bin/sh\ncase \"$3\" in stop|start) exit 0;; *) exit 1;; esac\n", 0700)
 	writeFile(t, filepath.Join(f.dir, "registry"), "#!/bin/sh\n[ \"$1\" = garbage-collect ] && echo 'test registry collected'\n", 0700)
 	config := fmt.Sprintf(`server:
@@ -112,7 +113,7 @@ func writeFile(t *testing.T, path, content string, mode os.FileMode) {
 }
 
 func (f fixture) command(ctx context.Context, password string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, apiBinary, append([]string{"-conf", "config.yaml"}, args...)...)
+	cmd := exec.CommandContext(ctx, apiBinary, append([]string{"-conf", f.config}, args...)...)
 	cmd.Dir = f.dir
 	cmd.Env = append(os.Environ(), "DOCKERY_ADMIN_USERNAME=admin", "DOCKERY_ADMIN_PASSWORD="+password,
 		"REGISTRY_AUTH_TOKEN_REALM=", "DOCKERY_PUBLIC_URL=http://"+f.address)
@@ -182,6 +183,27 @@ func startAPI(t *testing.T, upstream string) (fixture, testkit.Client) {
 	f := newFixture(t, upstream)
 	f.start(t, testkit.AdminPassword)
 	return f, testkit.NewClient(t, "http://"+f.address)
+}
+
+func TestConfigDirectoryLoadsOverrides(t *testing.T) {
+	f := newFixture(t, noUpstream)
+	configDir := filepath.Join(f.dir, "configs")
+	if err := os.Mkdir(configDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(f.dir, f.config), filepath.Join(configDir, "00-base.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(configDir, "10-session.yaml"), "dockery:\n  session:\n    cookie_name: dockery_override\n", 0600)
+	f.config = "configs"
+	f.start(t, testkit.AdminPassword)
+	client := testkit.NewClient(t, "http://"+f.address)
+	login := client.Send(t, http.MethodPost, "/api/auth/login", testkit.Credentials("admin", testkit.AdminPassword), nil, 200)
+	cookies := (&http.Response{Header: login.Header}).Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "dockery_override" || cookies[0].MaxAge != 3600 {
+		t.Fatalf("session override discarded the base TTL or supplied the wrong cookie: %v", login.Header.Values("Set-Cookie"))
+	}
+	client.Send(t, http.MethodGet, "/api/auth/me", nil, nil, 200)
 }
 
 func TestBootstrapAndUserRecoveryCLI(t *testing.T) {

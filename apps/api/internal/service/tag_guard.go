@@ -15,7 +15,7 @@ import (
 
 	"api/internal/biz"
 
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 const maxManifestBytes int64 = 16 << 20
@@ -63,10 +63,10 @@ func NewTagGuardService(
 }
 
 // PutManifest is a raw OCI Distribution endpoint. It must never use the
-// kratoscarf response envelope because Docker clients expect registry-native
+// API envelope because Docker clients expect registry-native
 // status codes, headers and error bodies.
-func (s *TagGuardService) PutManifest(ctx *router.Context) error {
-	policy, leave, err := s.policy.EnterManifestPut(ctx.Context())
+func (s *TagGuardService) PutManifest(ctx *echo.Context) error {
+	policy, leave, err := s.policy.EnterManifestPut(ctx.Request().Context())
 	if err != nil {
 		return s.writeRegistryError(ctx, http.StatusServiceUnavailable, "DENIED",
 			"registry policy is temporarily unavailable", nil)
@@ -102,7 +102,7 @@ func (s *TagGuardService) PutManifest(ctx *router.Context) error {
 		return s.proxyPut(ctx, ctx.Request().Body, ctx.Request().ContentLength)
 	}
 
-	rawToken, ok := biz.ParseBearerToken(ctx.Header("Authorization"))
+	rawToken, ok := biz.ParseBearerToken(ctx.Request().Header.Get("Authorization"))
 	if !ok {
 		return s.writeAuthError(ctx, repo, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
 	}
@@ -139,7 +139,7 @@ func (s *TagGuardService) PutManifest(ctx *router.Context) error {
 		currentDigest, status, retryAfter, err := s.currentTagDigest(ctx, repo, tag)
 		if err != nil {
 			if retryAfter != "" {
-				ctx.SetHeader("Retry-After", retryAfter)
+				ctx.Response().Header().Set("Retry-After", retryAfter)
 			}
 			return s.writeRegistryError(ctx, http.StatusServiceUnavailable, "DENIED",
 				"cannot verify current tag state; overwrite protection failed closed", nil)
@@ -148,17 +148,17 @@ func (s *TagGuardService) PutManifest(ctx *router.Context) error {
 			continue
 		}
 		if currentDigest != attemptedDigest {
-			s.audit.Write(ctx.Context(), biz.AuditEntry{
+			s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 				Actor:    actor,
 				Action:   biz.ActionTagOverwriteDenied,
 				Target:   repo + ":" + tag,
 				Scope:    "repository:" + repo + ":push",
-				ClientIP: ctx.ClientIP(),
+				ClientIP: ctx.RealIP(),
 				Success:  false,
 				Detail: map[string]any{
 					"current_digest":   currentDigest,
 					"attempted_digest": attemptedDigest,
-					"media_type":       ctx.Header("Content-Type"),
+					"media_type":       ctx.Request().Header.Get("Content-Type"),
 				},
 			})
 			return s.writeRegistryError(ctx, http.StatusConflict, "DENIED",
@@ -174,7 +174,7 @@ func (s *TagGuardService) PutManifest(ctx *router.Context) error {
 	return s.proxyPut(ctx, io.NopCloser(bytes.NewReader(body)), int64(len(body)))
 }
 
-func (s *TagGuardService) currentTagDigest(ctx *router.Context, repo, tag string) (string, int, string, error) {
+func (s *TagGuardService) currentTagDigest(ctx *echo.Context, repo, tag string) (string, int, string, error) {
 	token, err := s.tokens.IssueRegistryToken("dockery-tag-guard", []biz.RegistryAccess{{
 		Type: "repository", Name: repo, Actions: []string{"pull"},
 	}})
@@ -182,7 +182,7 @@ func (s *TagGuardService) currentTagDigest(ctx *router.Context, repo, tag string
 		return "", 0, "", err
 	}
 	endpoint := s.upstream + "/v2/" + repo + "/manifests/" + url.PathEscape(tag)
-	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodHead, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx.Request().Context(), http.MethodHead, endpoint, nil)
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -211,9 +211,9 @@ func (s *TagGuardService) currentTagDigest(ctx *router.Context, repo, tag string
 	return digest, resp.StatusCode, "", nil
 }
 
-func (s *TagGuardService) proxyPut(ctx *router.Context, body io.ReadCloser, contentLength int64) error {
+func (s *TagGuardService) proxyPut(ctx *echo.Context, body io.ReadCloser, contentLength int64) error {
 	endpoint := s.upstream + ctx.Request().URL.RequestURI()
-	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodPut, endpoint, body)
+	req, err := http.NewRequestWithContext(ctx.Request().Context(), http.MethodPut, endpoint, body)
 	if err != nil {
 		return s.writeRegistryError(ctx, http.StatusBadGateway, "DENIED", "cannot proxy manifest", nil)
 	}
@@ -244,28 +244,28 @@ type registryErrorItem struct {
 }
 
 func (s *TagGuardService) writeRegistryError(
-	ctx *router.Context,
+	ctx *echo.Context,
 	status int,
 	code, message string,
 	detail any,
 ) error {
-	ctx.SetHeader("Docker-Distribution-Api-Version", "registry/2.0")
+	ctx.Response().Header().Set("Docker-Distribution-Api-Version", "registry/2.0")
 	return ctx.JSON(status, registryErrorResponse{Errors: []registryErrorItem{{
 		Code: code, Message: message, Detail: detail,
 	}}})
 }
 
-func (s *TagGuardService) writeAuthError(ctx *router.Context, repo string, status int, code, message string) error {
+func (s *TagGuardService) writeAuthError(ctx *echo.Context, repo string, status int, code, message string) error {
 	if status == http.StatusUnauthorized {
 		realm := s.realm
 		if realm == "" {
-			proto := ctx.Header("X-Forwarded-Proto")
+			proto := ctx.Request().Header.Get("X-Forwarded-Proto")
 			if proto == "" {
 				proto = "http"
 			}
 			realm = proto + "://" + ctx.Request().Host + "/token"
 		}
-		ctx.SetHeader("WWW-Authenticate", fmt.Sprintf(
+		ctx.Response().Header().Set("WWW-Authenticate", fmt.Sprintf(
 			`Bearer realm=%q,service=%q,scope=%q`, realm, "dockery", "repository:"+repo+":pull,push"))
 	}
 	return s.writeRegistryError(ctx, status, code, message, nil)

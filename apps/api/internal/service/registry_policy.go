@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"api/internal/biz"
+	"api/internal/httpapi"
 
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 type RegistryPolicyService struct {
@@ -36,23 +36,23 @@ type UpdateRegistryPolicyRequest struct {
 	Version             *int64    `json:"version" validate:"required,min=0"`
 }
 
-func (s *RegistryPolicyService) Get(ctx *router.Context) error {
+func (s *RegistryPolicyService) Get(ctx *echo.Context) error {
 	p, err := s.policy.Get()
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
-	return ctx.Success(toRegistryPolicyView(p))
+	return httpapi.Success(ctx, toRegistryPolicyView(p))
 }
 
-func (s *RegistryPolicyService) Update(ctx *router.Context) error {
+func (s *RegistryPolicyService) Update(ctx *echo.Context) error {
 	var req UpdateRegistryPolicyRequest
-	if err := ctx.Bind(&req); err != nil {
+	if err := httpapi.BindBody(ctx, &req); err != nil {
 		return err
 	}
 
 	before, err := s.policy.Get()
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	actor := sessionUsername(ctx)
 	overwriteExclusions := before.OverwriteExclusions
@@ -60,7 +60,7 @@ func (s *RegistryPolicyService) Update(ctx *router.Context) error {
 		overwriteExclusions = *req.OverwriteExclusions
 	}
 	updated, err := s.policy.Update(
-		ctx.Context(),
+		ctx.Request().Context(),
 		*req.Version,
 		*req.PreventTagOverwrite,
 		overwriteExclusions,
@@ -69,23 +69,23 @@ func (s *RegistryPolicyService) Update(ctx *router.Context) error {
 	if err != nil {
 		switch {
 		case errors.Is(err, biz.ErrRegistryPolicyConflict):
-			return response.NewBizError(http.StatusConflict, 40902, "registry policy was changed by another administrator")
+			return httpapi.NewError(http.StatusConflict, 40902, "registry policy was changed by another administrator")
 		case errors.Is(err, biz.ErrRegistryPolicyInvalid):
-			return response.NewBizError(http.StatusUnprocessableEntity, 42202, err.Error())
+			return httpapi.NewError(http.StatusUnprocessableEntity, 42202, err.Error())
 		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
-			return response.NewBizError(http.StatusServiceUnavailable, 50301, "registry policy switch timed out")
+			return httpapi.NewError(http.StatusServiceUnavailable, 50301, "registry policy switch timed out")
 		default:
-			return response.ErrInternal.WithCause(err)
+			return httpapi.ErrInternal.WithCause(err)
 		}
 	}
 
 	if before.PreventTagOverwrite != updated.PreventTagOverwrite ||
 		!slices.Equal(before.OverwriteExclusions, updated.OverwriteExclusions) {
-		s.audit.Write(ctx.Context(), biz.AuditEntry{
+		s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 			Actor:    actor,
 			Action:   biz.ActionRegistryPolicyUpdated,
 			Target:   "tag-overwrite-protection",
-			ClientIP: ctx.ClientIP(),
+			ClientIP: ctx.RealIP(),
 			Success:  true,
 			Detail: map[string]any{
 				"before": map[string]any{
@@ -100,7 +100,7 @@ func (s *RegistryPolicyService) Update(ctx *router.Context) error {
 			},
 		})
 	}
-	return ctx.Success(toRegistryPolicyView(updated))
+	return httpapi.Success(ctx, toRegistryPolicyView(updated))
 }
 
 func toRegistryPolicyView(p *biz.RegistryPolicy) RegistryPolicyView {

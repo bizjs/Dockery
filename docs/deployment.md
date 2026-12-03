@@ -252,7 +252,7 @@ volumes:
 - **registry 日志**:`REGISTRY_LOG_LEVEL=info` 足够;排错时临时切 `debug`
 - **Prometheus** 指标位于容器内的 `127.0.0.1:5002/metrics`。可用 `docker exec dockery wget -qO- http://127.0.0.1:5002/metrics` 查看。对外采集时，应通过受访问控制的入口提供指标。
 
-- **dockery-api 日志**:kratos stdlog 走 stdout,`docker logs dockery` 看就行。结构化 JSON 目前没加。
+- **dockery-api 日志**使用 Go `slog` 输出到 stdout，可通过 `docker logs dockery` 查看。
 
 ### 5.3 备份
 

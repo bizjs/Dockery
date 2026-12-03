@@ -1,74 +1,149 @@
 package server
 
 import (
-	stdhttp "net/http"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"regexp"
+	"strings"
+	"time"
 
 	"api/internal/conf"
+	"api/internal/httpapi"
 	"api/internal/service"
 
-	"github.com/bizjs/kratoscarf/auth/session"
-	"github.com/bizjs/kratoscarf/middleware"
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
-	"github.com/bizjs/kratoscarf/validation"
-
-	kratoserrors "github.com/go-kratos/kratos/v2/errors"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
-	"github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
+	"github.com/rs/cors"
 )
 
-// NewHTTPServer wires a Kratos HTTP server that exposes the Dockery API
-// through kratoscarf's router. All routes go through:
-//
-//   - Filter: CORS + Secure headers (HTTP-level)
-//   - Middleware: Recovery + RequestID (Kratos-level)
-//   - ErrorEncoder: kratoscarf {code,message,data} envelope
-//   - Validator: auto-validates on ctx.Bind / ctx.BindQuery
-//   - Response wrapper: ctx.Success wraps payloads in the envelope
-//
-// Routes are grouped by authentication requirement; the /token endpoint
-// bypasses the envelope (Docker spec requires its own JSON shape) by
-// writing via ctx.JSON directly.
-func NewHTTPServer(c *conf.Server, svcs *service.Services, sm *session.Manager, logger log.Logger) *http.Server {
-	encodeError := response.NewHTTPErrorEncoder()
-	opts := []http.ServerOption{
-		// Route HTTP transport logs (e.g. "server listening on …")
-		// through the injected logger; tests can feed io.Discard to
-		// stay quiet, production keeps them on stdout.
-		http.Logger(logger),
-		http.ErrorEncoder(func(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
-			if bindErr := kratoserrors.FromError(err); bindErr.Code == stdhttp.StatusBadRequest && bindErr.Reason == "CODEC" {
-				err = response.ErrBadRequest.WithMessage("invalid request encoding")
-			}
-			encodeError(w, r, err)
+type HTTPServer struct {
+	server  *http.Server
+	network string
+	logger  *slog.Logger
+}
+
+func NewHTTPServer(config *conf.Server, svcs *service.Services, logger *slog.Logger) *HTTPServer {
+	notFound := func(*echo.Context) error { return echo.ErrNotFound }
+	e := echo.NewWithConfig(echo.Config{
+		Logger:                       logger,
+		HTTPErrorHandler:             httpapi.HandleError,
+		Validator:                    httpapi.NewValidator(),
+		IPExtractor:                  clientIP,
+		NoGroupAutoRegister404Routes: true,
+		Router: echo.NewRouter(echo.RouterConfig{
+			// This option selects URL.Path, which Go has already decoded.
+			// Repository scopes must use the same names as Distribution.
+			UseEscapedPathForMatching: true,
+			MethodNotAllowedHandler:   notFound,
+			OptionsMethodHandler:      notFound,
 		}),
-		http.Filter(
-			middleware.CORS(),
-			middleware.Secure(middleware.SecureConfig{}),
-		),
-		http.Middleware(
-			recovery.Recovery(),
-			middleware.RequestID(),
-		),
+	})
+	e.Pre(redirectCanonicalPath)
+	e.Use(middleware.SecureWithConfig(middleware.SecureConfig{
+		XSSProtection:      "0",
+		ContentTypeNosniff: "nosniff",
+		XFrameOptions:      "DENY",
+		ReferrerPolicy:     "strict-origin-when-cross-origin",
+	}), middleware.Recover(), requestID)
+	if timeout := config.HTTP.Timeout; timeout == nil {
+		e.Use(requestTimeout(time.Second))
+	} else if *timeout > 0 {
+		e.Use(requestTimeout(*timeout))
 	}
-	if c.Http.Network != "" {
-		opts = append(opts, http.Network(c.Http.Network))
-	}
-	if c.Http.Addr != "" {
-		opts = append(opts, http.Address(c.Http.Addr))
-	}
-	if c.Http.Timeout != nil {
-		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
-	}
+	registerRoutes(e, svcs)
 
-	srv := http.NewServer(opts...)
+	crossOrigin := cors.New(cors.Options{
+		AllowedOrigins: []string{"*"},
+		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
+		AllowedHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization"},
+		MaxAge:         86400,
+	})
+	network, address := config.HTTP.Network, config.HTTP.Addr
+	if network == "" {
+		network = "tcp"
+	}
+	if address == "" {
+		address = ":0"
+	}
+	return &HTTPServer{
+		server:  &http.Server{Addr: address, Handler: crossOrigin.Handler(e), ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError)},
+		network: network,
+		logger:  logger,
+	}
+}
 
-	r := router.NewRouter(srv,
-		router.WithValidator(validation.New()),
-		router.WithResponseWrapper(response.Wrap),
-	)
+func (s *HTTPServer) Run(ctx context.Context) error {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, s.network, s.server.Addr)
+	if err != nil {
+		return err
+	}
+	s.logger.Info("HTTP server listening", "address", listener.Addr().String())
+	done := make(chan error, 1)
+	go func() { done <- s.server.Serve(listener) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		s.logger.Info("HTTP server stopping")
+		shutdownErr := s.server.Shutdown(context.Background())
+		serveErr := <-done
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			serveErr = nil
+		}
+		return errors.Join(shutdownErr, serveErr)
+	}
+}
 
-	registerRoutes(r, svcs, sm)
-	return srv
+var validRequestID = regexp.MustCompile(`^[a-zA-Z0-9-]{1,128}$`)
+
+func requestID(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		id := c.Request().Header.Get(echo.HeaderXRequestID)
+		if !validRequestID.MatchString(id) {
+			id = uuid.NewString()
+		}
+		c.Response().Header().Set(echo.HeaderXRequestID, id)
+		return next(c)
+	}
+}
+
+func clientIP(r *http.Request) string {
+	if forwarded := r.Header.Get(echo.HeaderXForwardedFor); forwarded != "" {
+		first, _, _ := strings.Cut(forwarded, ",")
+		return strings.TrimSpace(first)
+	}
+	if realIP := r.Header.Get(echo.HeaderXRealIP); realIP != "" {
+		return strings.TrimSpace(realIP)
+	}
+	return echo.ExtractIPDirect()(r)
+}
+
+func requestTimeout(timeout time.Duration) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			r := c.Request()
+			ctx, cancel := context.WithTimeout(r.Context(), timeout)
+			defer cancel()
+			c.SetRequest(r.WithContext(ctx))
+			return next(c)
+		}
+	}
+}
+
+func redirectCanonicalPath(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		requestURL := c.Request().URL
+		cleaned := path.Clean("/" + strings.TrimPrefix(requestURL.Path, "/"))
+		if cleaned == requestURL.Path {
+			return next(c)
+		}
+		target := *requestURL
+		target.Path, target.RawPath = cleaned, ""
+		return c.Redirect(http.StatusMovedPermanently, target.RequestURI())
+	}
 }

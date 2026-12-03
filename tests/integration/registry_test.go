@@ -171,6 +171,11 @@ func TestRegistryBrowsingWebhookAndDeletion(t *testing.T) {
 	if len(details) != 2 || !slices.Contains(details, detail{"2.0.0", "amd64", 100}) {
 		t.Fatalf("unexpected tag details: %+v", details)
 	}
+	encoded := "/api/registry/" + url.PathEscape(repository)
+	encodedDetails := testkit.Data[struct{ Items []detail }](t, viewer.Send(t, "GET", encoded+"/tags/details", nil, nil, 200)).Items
+	if !slices.Equal(encodedDetails, details) {
+		t.Fatalf("URL-encoded repository changed the tag details: %+v", encodedDetails)
+	}
 	manifest := viewer.Send(t, "GET", base+"/manifests/2.0.0", nil, nil, 200)
 	if manifest.Header.Get("Docker-Content-Digest") != digestTwo || testkit.Data[map[string]any](t, manifest)["mediaType"] != manifestType {
 		t.Fatalf("manifest lost digest or media type: %v %s", manifest.Header, manifest.Body)

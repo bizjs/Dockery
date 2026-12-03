@@ -1,13 +1,12 @@
 package biz
 
 import (
+	"log/slog"
 	"testing"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 func TestEnqueueRefreshIgnoresEmptyRepository(t *testing.T) {
-	u := NewRepoMetaUsecase(nil, nil, log.DefaultLogger)
+	u := NewRepoMetaUsecase(nil, nil, slog.Default())
 	u.Close()
 	u.EnqueueRefresh("")
 
@@ -19,7 +18,7 @@ func TestEnqueueRefreshIgnoresEmptyRepository(t *testing.T) {
 }
 
 func TestClose_Idempotent(t *testing.T) {
-	u := NewRepoMetaUsecase(nil, nil, log.DefaultLogger)
+	u := NewRepoMetaUsecase(nil, nil, slog.Default())
 	u.Close()
 	u.Close()
 }

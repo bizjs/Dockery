@@ -13,18 +13,18 @@ import (
 	"time"
 
 	"api/internal/biz"
+	"api/internal/httpapi"
 	"api/internal/util/registryfetch"
 	"api/internal/util/scope"
 
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 // RegistryService is the UI-facing proxy that lets the Web UI consume
 // the Distribution Registry API without having to deal with Docker
 // token auth in the browser.
 //
-//  1. kratoscarf session middleware has already authenticated the user.
+//  1. session middleware has already authenticated the user.
 //  2. RegistryService checks the user's Dockery-level permissions
 //     (biz.PermissionUsecase) for each requested operation.
 //  3. For every upstream call, we mint a short-lived (30s) Ed25519 JWT
@@ -89,21 +89,21 @@ type TagsView struct {
 
 // Catalog proxies /v2/_catalog. Admins see every repository; non-admin
 // users see only repos their permission patterns match.
-func (s *RegistryService) Catalog(ctx *router.Context) error {
-	user := sessionIdentity(ctx.Context())
+func (s *RegistryService) Catalog(ctx *echo.Context) error {
+	user := sessionIdentity(ctx.Request().Context())
 
 	status, body, _, err := s.forward(ctx, http.MethodGet, "/v2/_catalog",
 		biz.RegistryAccess{Type: "registry", Name: "catalog", Actions: []string{"*"}})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	if status != http.StatusOK {
-		return response.NewBizError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
+		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
 	}
 
 	var out CatalogView
 	if err := json.Unmarshal(body, &out); err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 
 	// Non-admin: filter catalog to repos this user actually has any
@@ -111,7 +111,7 @@ func (s *RegistryService) Catalog(ctx *router.Context) error {
 	if user.Role != "admin" {
 		patterns, err := s.listPatterns(ctx, user.ID)
 		if err != nil {
-			return response.ErrInternal.WithCause(err)
+			return httpapi.ErrInternal.WithCause(err)
 		}
 		out.Repositories = filterByPatterns(out.Repositories, patterns)
 	}
@@ -125,7 +125,7 @@ func (s *RegistryService) Catalog(ctx *router.Context) error {
 		out.Repositories = []string{}
 	}
 
-	return ctx.Success(out)
+	return httpapi.Success(ctx, out)
 }
 
 // --- Overview: cache-backed aggregated view for the Catalog UI ---
@@ -173,12 +173,12 @@ type OverviewResponse struct {
 //   - direction  — asc | desc  (default depends on sort column)
 //   - page       — 0-based (default 0)
 //   - page_size  — default 50, clamped to [1, 500]
-func (s *RegistryService) Overview(ctx *router.Context) error {
-	user := sessionIdentity(ctx.Context())
+func (s *RegistryService) Overview(ctx *echo.Context) error {
+	user := sessionIdentity(ctx.Request().Context())
 
-	q := strings.TrimSpace(ctx.Query("q"))
-	sortName := ctx.Query("sort")
-	direction := ctx.Query("direction")
+	q := strings.TrimSpace(ctx.QueryParam("q"))
+	sortName := ctx.QueryParam("sort")
+	direction := ctx.QueryParam("direction")
 	page := queryIntDefault(ctx, "page", 0)
 	pageSize := queryIntDefault(ctx, "page_size", 50)
 
@@ -190,7 +190,7 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 		var err error
 		patterns, err = s.listPatterns(ctx, user.ID)
 		if err != nil {
-			return response.ErrInternal.WithCause(err)
+			return httpapi.ErrInternal.WithCause(err)
 		}
 	}
 
@@ -198,7 +198,7 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 	// non-admin) → filter/sort/paginate entirely in SQL. Scales to
 	// large registries without loading every row into process memory.
 	if user.Role == "admin" || len(patterns) == 0 {
-		bizPage, err := s.meta.QueryPage(ctx.Context(), biz.OverviewFilter{
+		bizPage, err := s.meta.QueryPage(ctx.Request().Context(), biz.OverviewFilter{
 			Query:     q,
 			Sort:      parseSort(sortName),
 			Direction: parseDirection(direction, sortName),
@@ -206,9 +206,9 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 			PageSize:  pageSize,
 		})
 		if err != nil {
-			return response.ErrInternal.WithCause(err)
+			return httpapi.ErrInternal.WithCause(err)
 		}
-		return ctx.Success(toOverviewResponse(bizPage, page, pageSize))
+		return httpapi.Success(ctx, toOverviewResponse(bizPage, page, pageSize))
 	}
 
 	// Pattern-restricted path: segment-aware globs (e.g. `alice/*`
@@ -216,9 +216,9 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 	// to SQL, so we keep the Go-side filter here. Same upper bound as
 	// SQL path (500 page size); practical pattern users have tiny
 	// match sets so the full-list pull is cheap.
-	items, err := s.meta.List(ctx.Context())
+	items, err := s.meta.List(ctx.Request().Context())
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	items = filterMetaByPatterns(items, patterns)
 	if q != "" {
@@ -267,7 +267,7 @@ func (s *RegistryService) Overview(ctx *router.Context) error {
 	for _, m := range items[start:end] {
 		out.Items = append(out.Items, toOverviewItem(m))
 	}
-	return ctx.Success(out)
+	return httpapi.Success(ctx, out)
 }
 
 // parseSort maps the `sort` query param to the biz enum. Unknown values
@@ -437,8 +437,8 @@ func primaryComparator(field string) func(a, b *biz.RepoMeta) int {
 // queryIntDefault reads an int query param, falling back on parse
 // errors. strconv.Atoi rejects trailing non-digits (`42abc` → default)
 // which fmt.Sscanf would silently accept.
-func queryIntDefault(ctx *router.Context, key string, def int) int {
-	raw := ctx.Query(key)
+func queryIntDefault(ctx *echo.Context, key string, def int) int {
+	raw := ctx.QueryParam(key)
 	if raw == "" {
 		return def
 	}
@@ -450,7 +450,7 @@ func queryIntDefault(ctx *router.Context, key string, def int) int {
 }
 
 // Tags proxies /v2/<name>/tags/list. User must have pull on <name>.
-func (s *RegistryService) Tags(ctx *router.Context) error {
+func (s *RegistryService) Tags(ctx *echo.Context) error {
 	name := ctx.Param("name")
 	if err := s.authorize(ctx, name, "pull"); err != nil {
 		return err
@@ -459,21 +459,21 @@ func (s *RegistryService) Tags(ctx *router.Context) error {
 		fmt.Sprintf("/v2/%s/tags/list", name),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	if status != http.StatusOK {
-		return response.NewBizError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
+		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
 	}
 	var out TagsView
 	if err := json.Unmarshal(body, &out); err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	// Upstream returns {"tags": null} after the last tag is deleted;
 	// flatten to `[]` so every client sees the same shape. See Catalog.
 	if out.Tags == nil {
 		out.Tags = []string{}
 	}
-	return ctx.Success(out)
+	return httpapi.Success(ctx, out)
 }
 
 // --- Tag details: server-side aggregated per-tag info for TagList -----
@@ -561,14 +561,14 @@ type imageConfig struct {
 // response, fanning out the upstream manifest/config fetches
 // server-side (parallel, connection-pooled) instead of the browser
 // doing 2N+1 round-trips. User must have pull on <name>.
-func (s *RegistryService) TagDetails(ctx *router.Context) error {
+func (s *RegistryService) TagDetails(ctx *echo.Context) error {
 	name := ctx.Param("name")
 	if err := s.authorize(ctx, name, "pull"); err != nil {
 		return err
 	}
-	tags, err := s.fetcher.Tags(ctx.Context(), name)
+	tags, err := s.fetcher.Tags(ctx.Request().Context(), name)
 	if err != nil {
-		return response.NewBizError(http.StatusBadGateway, 50000, fmt.Sprintf("upstream: %v", err))
+		return httpapi.NewError(http.StatusBadGateway, 50000, fmt.Sprintf("upstream: %v", err))
 	}
 
 	items := make([]TagDetail, len(tags))
@@ -587,12 +587,12 @@ func (s *RegistryService) TagDetails(ctx *router.Context) error {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			items[i] = s.buildTagDetail(ctx.Context(), name, tag, childSem)
+			items[i] = s.buildTagDetail(ctx.Request().Context(), name, tag, childSem)
 		}(i, tag)
 	}
 	wg.Wait()
 
-	return ctx.Success(TagDetailsResponse{Items: items})
+	return httpapi.Success(ctx, TagDetailsResponse{Items: items})
 }
 
 // buildTagDetail resolves one tag to its TagDetail. Best-effort: a tag
@@ -715,7 +715,7 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 // GetManifest proxies /v2/<name>/manifests/<ref>. The Docker-Content-Digest
 // response header is preserved in the envelope so UI can perform
 // downstream operations that need it.
-func (s *RegistryService) GetManifest(ctx *router.Context) error {
+func (s *RegistryService) GetManifest(ctx *echo.Context) error {
 	name := ctx.Param("name")
 	ref := ctx.Param("ref")
 	if err := s.authorize(ctx, name, "pull"); err != nil {
@@ -725,27 +725,27 @@ func (s *RegistryService) GetManifest(ctx *router.Context) error {
 		fmt.Sprintf("/v2/%s/manifests/%s", name, ref),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	if status != http.StatusOK {
-		return response.NewBizError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
+		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
 	}
 	// Preserve the digest — UI needs it for subsequent delete calls.
 	if digest := hdr.Get("Docker-Content-Digest"); digest != "" {
-		ctx.SetHeader("Docker-Content-Digest", digest)
+		ctx.Response().Header().Set("Docker-Content-Digest", digest)
 	}
 	// Manifest is raw JSON; pass through as a structured map so the
 	// envelope is still valid JSON and UI can traverse fields.
 	var manifest map[string]any
 	if err := json.Unmarshal(body, &manifest); err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	// For manifest lists / OCI image indexes, the per-entry `size` is the
 	// size of the child manifest JSON (a few KB), not the image size. Fetch
 	// each child manifest and inject `imageSize` (config + layers) so the
 	// UI can show a meaningful total.
 	s.enrichManifestList(ctx, name, manifest)
-	return ctx.Success(manifest)
+	return httpapi.Success(ctx, manifest)
 }
 
 // enrichManifestList mutates a manifest-list response in place, adding
@@ -759,7 +759,7 @@ func (s *RegistryService) GetManifest(ctx *router.Context) error {
 // child fetches — the UI proxy's forward() is for transparent
 // passthrough (headers + response body), which isn't what we need
 // here.
-func (s *RegistryService) enrichManifestList(ctx *router.Context, name string, manifest map[string]any) {
+func (s *RegistryService) enrichManifestList(ctx *echo.Context, name string, manifest map[string]any) {
 	entries, ok := manifest["manifests"].([]any)
 	if !ok || len(entries) == 0 {
 		return
@@ -779,7 +779,7 @@ func (s *RegistryService) enrichManifestList(ctx *router.Context, name string, m
 		wg.Add(1)
 		go func(idx int, digest string) {
 			defer wg.Done()
-			metas[idx] = s.fetcher.ChildMeta(ctx.Context(), name, digest)
+			metas[idx] = s.fetcher.ChildMeta(ctx.Request().Context(), name, digest)
 		}(i, digest)
 	}
 	wg.Wait()
@@ -826,11 +826,11 @@ func isAttestationEntry(entry map[string]any) bool {
 // client supplies a tag, we resolve to digest via HEAD first because
 // distribution rejects DELETE-by-tag ("manifests are only deletable
 // by digest").
-func (s *RegistryService) DeleteManifest(ctx *router.Context) error {
+func (s *RegistryService) DeleteManifest(ctx *echo.Context) error {
 	// Reject cleanly during GC. Without this, the upstream delete would
 	// fail with a confusing 502 (registry is stopped).
 	if s.maintenance.Active() {
-		return response.NewBizError(http.StatusServiceUnavailable, 50301, "registry is in maintenance")
+		return httpapi.NewError(http.StatusServiceUnavailable, 50301, "registry is in maintenance")
 	}
 	name := ctx.Param("name")
 	ref := ctx.Param("ref")
@@ -852,30 +852,30 @@ func (s *RegistryService) DeleteManifest(ctx *router.Context) error {
 		fmt.Sprintf("/v2/%s/manifests/%s", name, digest),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"delete"}})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	if status != http.StatusAccepted && status != http.StatusOK {
-		return response.NewBizError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
+		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
 	}
-	s.audit.Write(ctx.Context(), biz.AuditEntry{
+	s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 		Actor:    sessionUsername(ctx),
 		Action:   biz.ActionImageDeleted,
 		Target:   "repository:" + name,
-		ClientIP: ctx.ClientIP(),
+		ClientIP: ctx.RealIP(),
 		Success:  true,
 		Detail:   map[string]any{"ref": ref, "digest": digest},
 	})
 	// Give the Catalog refresh time to commit before the UI navigates back.
 	// The worker keeps processing if the wait expires after a successful delete.
-	refreshCtx, cancel := context.WithTimeout(ctx.Context(), 2*time.Second)
+	refreshCtx, cancel := context.WithTimeout(ctx.Request().Context(), 2*time.Second)
 	defer cancel()
 	s.meta.RefreshAndWait(refreshCtx, name)
-	return ctx.Success(map[string]string{"digest": digest})
+	return httpapi.Success(ctx, map[string]string{"digest": digest})
 }
 
 // GetBlob proxies /v2/<name>/blobs/<digest>. Used by UI to fetch the
 // image config blob (Cmd / Env / Labels / ExposedPorts).
-func (s *RegistryService) GetBlob(ctx *router.Context) error {
+func (s *RegistryService) GetBlob(ctx *echo.Context) error {
 	name := ctx.Param("name")
 	digest := ctx.Param("digest")
 	if err := s.authorize(ctx, name, "pull"); err != nil {
@@ -885,45 +885,45 @@ func (s *RegistryService) GetBlob(ctx *router.Context) error {
 		fmt.Sprintf("/v2/%s/blobs/%s", name, digest),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	if status != http.StatusOK {
-		return response.NewBizError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
+		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
 	}
 	// Blobs are (for config) JSON. Return as structured any so the
-	// kratoscarf envelope wraps it correctly.
+	// API envelope wraps it correctly.
 	var blob any
 	if err := json.Unmarshal(body, &blob); err != nil {
 		// Non-JSON blob (rare for UI path) — return as base64 string? Not
 		// needed yet; UI only asks for config blobs which are JSON.
-		return response.ErrInternal.WithCause(fmt.Errorf("blob is not JSON: %w", err))
+		return httpapi.ErrInternal.WithCause(fmt.Errorf("blob is not JSON: %w", err))
 	}
-	return ctx.Success(blob)
+	return httpapi.Success(ctx, blob)
 }
 
 // --- internals --------------------------------------------------------
 
 // authorize rejects the request if the session user cannot perform
 // `action` on repository `name`. Admins always pass.
-func (s *RegistryService) authorize(ctx *router.Context, name, action string) error {
-	user := sessionIdentity(ctx.Context())
+func (s *RegistryService) authorize(ctx *echo.Context, name, action string) error {
+	user := sessionIdentity(ctx.Request().Context())
 	if user.Role == "admin" {
 		return nil
 	}
 	patterns, err := s.listPatterns(ctx, user.ID)
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	granted := scope.Match(scope.Role(user.Role), patterns,
 		scope.Scope{Type: "repository", Name: name, Actions: []string{action}})
 	if len(granted) == 0 {
-		return response.ErrForbidden.WithMessage(fmt.Sprintf("%s on %s not permitted", action, name))
+		return httpapi.ErrForbidden.WithMessage(fmt.Sprintf("%s on %s not permitted", action, name))
 	}
 	return nil
 }
 
-func (s *RegistryService) listPatterns(ctx *router.Context, userID int) ([]string, error) {
-	perms, err := s.perms.ListForUser(ctx.Context(), userID)
+func (s *RegistryService) listPatterns(ctx *echo.Context, userID int) ([]string, error) {
+	perms, err := s.perms.ListForUser(ctx.Request().Context(), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -938,7 +938,7 @@ func (s *RegistryService) listPatterns(ctx *router.Context, userID int) ([]strin
 // caller has already checked user-level authorization) and replays
 // the request to the upstream registry.
 func (s *RegistryService) forward(
-	ctx *router.Context,
+	ctx *echo.Context,
 	method, upstreamPath string,
 	access biz.RegistryAccess,
 ) (int, []byte, http.Header, error) {
@@ -952,7 +952,7 @@ func (s *RegistryService) forward(
 		fullURL += "?" + q
 	}
 
-	req, err := http.NewRequestWithContext(ctx.Context(), method, fullURL, nil)
+	req, err := http.NewRequestWithContext(ctx.Request().Context(), method, fullURL, nil)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -977,16 +977,16 @@ func (s *RegistryService) forward(
 // resolveDigest issues a HEAD against /v2/<name>/manifests/<tag> to
 // discover the Docker-Content-Digest, so DeleteManifest can then do
 // a DELETE by digest (the only form registry accepts).
-func (s *RegistryService) resolveDigest(ctx *router.Context, name, tag string) (string, error) {
+func (s *RegistryService) resolveDigest(ctx *echo.Context, name, tag string) (string, error) {
 	token, err := s.tokens.IssueRegistryToken("dockery-proxy",
 		[]biz.RegistryAccess{{Type: "repository", Name: name, Actions: []string{"pull"}}})
 	if err != nil {
-		return "", response.ErrInternal.WithCause(fmt.Errorf("sign proxy token: %w", err))
+		return "", httpapi.ErrInternal.WithCause(fmt.Errorf("sign proxy token: %w", err))
 	}
 	url := fmt.Sprintf("%s/v2/%s/manifests/%s", s.upstream, name, tag)
-	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodHead, url, nil)
+	req, err := http.NewRequestWithContext(ctx.Request().Context(), http.MethodHead, url, nil)
 	if err != nil {
-		return "", response.ErrInternal.WithCause(err)
+		return "", httpapi.ErrInternal.WithCause(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept",
@@ -994,15 +994,15 @@ func (s *RegistryService) resolveDigest(ctx *router.Context, name, tag string) (
 			"application/vnd.docker.distribution.manifest.v2+json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return "", response.ErrInternal.WithCause(err)
+		return "", httpapi.ErrInternal.WithCause(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", response.NewBizError(resp.StatusCode, 50000, "cannot resolve digest for tag")
+		return "", httpapi.NewError(resp.StatusCode, 50000, "cannot resolve digest for tag")
 	}
 	d := resp.Header.Get("Docker-Content-Digest")
 	if d == "" {
-		return "", response.ErrInternal.WithMessage("upstream returned no Docker-Content-Digest")
+		return "", httpapi.ErrInternal.WithMessage("upstream returned no Docker-Content-Digest")
 	}
 	return d, nil
 }

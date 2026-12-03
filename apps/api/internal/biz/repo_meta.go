@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"api/internal/data/ent/schema"
 	"api/internal/util/registryfetch"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"golang.org/x/mod/semver"
 )
 
@@ -122,7 +122,7 @@ var ErrRepoMetaNotFound = errors.New("repo_meta: not found")
 type RepoMetaUsecase struct {
 	repo     RepoMetaRepo
 	registry *registryfetch.Client
-	logger   *log.Helper
+	logger   *slog.Logger
 
 	// Refresh worker plumbing.
 	signal  chan struct{}
@@ -140,13 +140,13 @@ type RepoMetaUsecase struct {
 func NewRepoMetaUsecase(
 	repo RepoMetaRepo,
 	registry *registryfetch.Client,
-	logger log.Logger,
+	logger *slog.Logger,
 ) *RepoMetaUsecase {
 	ctx, cancel := context.WithCancel(context.Background())
 	u := &RepoMetaUsecase{
 		repo:         repo,
 		registry:     registry,
-		logger:       log.NewHelper(log.With(logger, "module", "biz/repo_meta")),
+		logger:       logger.With("module", "biz/repo_meta"),
 		signal:       make(chan struct{}, 1),
 		pending:      make(map[string]chan struct{}),
 		workerCancel: cancel,
@@ -217,7 +217,7 @@ func (u *RepoMetaUsecase) DeleteRepo(ctx context.Context, repo string) error {
 func (u *RepoMetaUsecase) IncrementPull(ctx context.Context, repo string) {
 	n, err := u.repo.IncrementPull(ctx, repo, time.Now())
 	if err != nil {
-		u.logger.Debugf("increment pull %s: %v", repo, err)
+		u.logger.Debug("increment pull failed", "repo", repo, "error", err)
 		return
 	}
 	if n == 0 {
@@ -301,7 +301,7 @@ func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
 			u.mu.Unlock()
 
 			if err := u.RefreshOne(ctx, repo); err != nil {
-				u.logger.Warnf("refresh %s: %v", repo, err)
+				u.logger.Warn("refresh failed", "repo", repo, "error", err)
 			}
 			close(done)
 		}

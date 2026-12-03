@@ -12,9 +12,7 @@ import (
 	"api/internal/data"
 	"api/internal/server"
 	"api/internal/service"
-	"github.com/bizjs/kratoscarf/auth/session"
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
+	"log/slog"
 )
 
 import (
@@ -23,22 +21,19 @@ import (
 
 // Injectors from wire.go:
 
-// wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, logger log.Logger) (*kratos.App, func(), error) {
+// wireApp assembles the Dockery application.
+func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery, logger *slog.Logger) (*application, func(), error) {
 	systemService := service.NewSystemService()
 	dataData, cleanup, err := data.NewData(confData, logger)
 	if err != nil {
 		return nil, nil, err
 	}
-	userRepo := data.NewUserRepo(dataData, logger)
+	userRepo := data.NewUserRepo(dataData)
 	userUsecase := biz.NewUserUsecase(userRepo)
-	auditRepo := data.NewAuditRepo(dataData, logger)
+	auditRepo := data.NewAuditRepo(dataData)
 	auditUsecase := biz.NewAuditUsecase(auditRepo, logger)
-	memoryStore := session.NewMemoryStore()
-	config := biz.NewSessionConfigFromConf(dockery)
-	manager := biz.NewSessionManager(memoryStore, config)
-	authService := service.NewAuthService(userUsecase, auditUsecase, manager)
-	permissionRepo := data.NewPermissionRepo(dataData, logger)
+	authService := service.NewAuthService(userUsecase, auditUsecase, dockery)
+	permissionRepo := data.NewPermissionRepo(dataData)
 	permissionUsecase := biz.NewPermissionUsecase(permissionRepo, userRepo)
 	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase)
 	permissionService := service.NewPermissionService(permissionUsecase, userUsecase, auditUsecase)
@@ -55,7 +50,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 		return nil, nil, err
 	}
 	maintenance := biz.NewMaintenance()
-	repoMetaRepo := data.NewRepoMetaRepo(dataData, logger)
+	repoMetaRepo := data.NewRepoMetaRepo(dataData)
 	registryUpstreamURL := biz.NewRegistryUpstreamURL(dockery)
 	client := biz.NewRegistryFetchClient(tokenIssuer, registryUpstreamURL)
 	repoMetaUsecase := biz.NewRepoMetaUsecase(repoMetaRepo, client, logger)
@@ -90,9 +85,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 		Admin:          adminService,
 		Webhook:        webhookService,
 	}
-	httpServer := server.NewHTTPServer(confServer, services, manager, logger)
-	app := newApp(logger, httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, dockery)
-	return app, func() {
+	httpServer := server.NewHTTPServer(confServer, services, logger)
+	mainApplication := newApp(httpServer, userUsecase, registryPolicyBiz, repoMetaUsecase, reconciler, dockery)
+	return mainApplication, func() {
 		cleanup()
 	}, nil
 }

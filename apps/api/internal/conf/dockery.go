@@ -1,14 +1,6 @@
 package conf
 
-// Dockery is the Dockery-specific configuration section, layered
-// alongside the protobuf-generated Bootstrap.
-//
-// It is loaded in cmd/api/main.go via:
-//
-//	c.Value("dockery").Scan(&dockeryConf)
-//
-// Keeping this out of conf.proto lets us iterate on application-level
-// knobs without touching the Kratos-managed protobuf schema.
+// Dockery contains application configuration from the dockery section.
 type Dockery struct {
 	Keystore   DockeryKeystore   `json:"keystore"   yaml:"keystore"`
 	Token      DockeryToken      `json:"token"      yaml:"token"`
@@ -118,12 +110,7 @@ type DockeryReconciler struct {
 	IntervalMinutes int `json:"interval_minutes" yaml:"interval_minutes"`
 }
 
-// DockerySession configures the Web UI cookie session, backed by
-// kratoscarf's auth/session package (server-side store, random session
-// ID in cookie). Distinct from the Ed25519 registry token.
-//
-// Session data lives in an in-memory store for M3; M4 can swap in a
-// SQLite-backed Store so sessions survive dockery-api restarts.
+// DockerySession configures the in-memory Web UI session and its cookie.
 type DockerySession struct {
 	// Session lifetime in hours. Default: 168 (7 days).
 	TTLHours int `json:"ttl_hours" yaml:"ttl_hours"`
