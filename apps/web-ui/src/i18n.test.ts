@@ -23,12 +23,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('checks keys, interpolation, and rich-text placeholders for every configured language', async () => {
+it('checks keys, plural forms, and placeholders for every configured language', async () => {
   const { locales } = await import('./i18n');
   const expected = Object.fromEntries(translationPlaceholders(en));
+  const pluralKeys = Object.keys(expected).filter((key) => key.endsWith('_other'));
   expect(new Set(locales.map(({ code }) => code)).size).toBe(locales.length);
   for (const { code, translation } of locales) {
-    expect(Object.fromEntries(translationPlaceholders(translation)), code).toMatchObject(expected);
+    const actual = Object.fromEntries(translationPlaceholders(translation));
+    expect(actual, code).toMatchObject(expected);
+    const { pluralCategories } = new Intl.PluralRules(code).resolvedOptions();
+    for (const key of pluralKeys) {
+      for (const category of pluralCategories) {
+        const variant = key.replace(/_other$/, `_${category}`);
+        expect(actual[variant], `${code}.${variant}`).toEqual(expected[variant] ?? expected[key]);
+      }
+    }
   }
 });
 
@@ -49,6 +58,22 @@ it('uses the first supported browser language when the saved value is unsupporte
 
   expect(document.documentElement.lang).toBe('zh-CN');
   expect(window.localStorage.getItem(storageKey)).toBe('fr');
+});
+
+it('uses Russian for a Russian browser locale and applies its plural rules', async () => {
+  vi.spyOn(window.navigator, 'languages', 'get').mockReturnValue(['ru-RU']);
+  await import('./i18n');
+  const { getI18n } = await import('react-i18next');
+  const i18n = getI18n();
+
+  expect(document.documentElement.lang).toBe('ru');
+  expect([1, 2, 5, 21].map((count) => i18n.t('catalog.count', { count }))).toEqual([
+    'Доступен 1 образ',
+    'Доступно 2 образа',
+    'Доступно 5 образов',
+    'Доступен 21 образ',
+  ]);
+  expect(i18n.t('tagDetails.bytes', { count: 1.5 })).toBe('1,5 байта');
 });
 
 it('falls back to English when the browser languages are unsupported', async () => {

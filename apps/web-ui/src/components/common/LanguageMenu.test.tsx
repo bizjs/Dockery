@@ -51,15 +51,15 @@ it('uses the same language options on the login page and in the signed-in header
   await user.click(trigger);
   expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual(loginOptions);
   expect(screen.getByRole('menuitemradio', { name: '简体中文' })).toBeChecked();
-  await user.click(screen.getByRole('menuitemradio', { name: 'English' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'Русский' }));
 
-  expect(screen.getByRole('button', { name: 'Language' })).toBeVisible();
-  expect(screen.getByRole('button', { name: /alex.*Admin/ })).toBeInTheDocument();
-  expect(document.documentElement.lang).toBe('en');
-  await waitFor(() => expect(window.localStorage.getItem('dockery.language')).toBe('en'));
+  expect(screen.getByRole('button', { name: 'Язык' })).toBeVisible();
+  expect(screen.getByRole('button', { name: /alex.*Администратор/ })).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe('ru');
+  await waitFor(() => expect(window.localStorage.getItem('dockery.language')).toBe('ru'));
 
-  await user.click(screen.getByRole('button', { name: /alex.*Admin/ }));
+  await user.click(screen.getByRole('button', { name: /alex.*Администратор/ }));
   const userMenu = within(screen.getByRole('menu'));
-  expect(userMenu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+  expect(userMenu.getByRole('menuitem', { name: 'Выйти' })).toBeVisible();
   expect(userMenu.queryByRole('menuitemradio')).not.toBeInTheDocument();
 });

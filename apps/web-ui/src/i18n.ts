@@ -2,10 +2,12 @@ import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import en from './locales/en.json';
 import zhCN from './locales/zh-CN.json';
+import ru from './locales/ru.json';
 
 export const locales = [
   { code: 'en', label: 'English', translation: en },
   { code: 'zh-CN', label: '简体中文', translation: zhCN },
+  { code: 'ru', label: 'Русский', translation: ru },
 ] as const satisfies readonly { code: string; label: string; translation: typeof en }[];
 
 type Language = (typeof locales)[number]['code'];
