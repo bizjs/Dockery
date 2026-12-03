@@ -7,7 +7,7 @@
 ## 目录
 
 - [1. 前置准备](#1-前置准备)
-- [2. 快速部署(三条命令)](#2-快速部署三条命令)
+- [2. 快速部署](#2-快速部署)
 - [3. 首次启动:会发生什么](#3-首次启动会发生什么)
 - [4. 配置参数总表](#4-配置参数总表)
   - [4.1 容器环境变量](#41-容器环境变量)
@@ -38,7 +38,7 @@
 
 ---
 
-## 2. 快速部署(三条命令)
+## 2. 快速部署
 
 **A. 本地 build + 跑**(适合二次定制):
 
@@ -53,18 +53,28 @@ all-in-one 镜像并整套跑起来;`make dev-logs` / `make dev-down` / `make de
 **B. 拉 GHCR 镜像**(适合纯部署):
 
 ```bash
-curl -O https://raw.githubusercontent.com/bizjs/Dockery/main/docker-compose.ghcr.yml
-export DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
-export REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token'   # 生产必改
+curl -fLO https://raw.githubusercontent.com/bizjs/Dockery/main/docker-compose.ghcr.yml
+curl -fLO https://raw.githubusercontent.com/bizjs/Dockery/main/.env.example
+cp -n .env.example .env
+chmod 600 .env
+```
+
+在 `.env` 填写 `DOCKERY_PUBLIC_URL` 和 `DOCKERY_ADMIN_PASSWORD`。可用 `openssl rand -hex 24` 生成初始密码。Registry 上传签名密钥由容器首次启动时生成并保存到 `/data/config/registry-secret`。[生产变量模板](../.env.example)
+
+将 `<version>` 替换为支持 `DOCKERY_PUBLIC_URL` 的镜像版本。`0.10.1` 等旧版镜像需沿用原部署配置，或在自定义启动配置中把完整的 `REGISTRY_AUTH_TOKEN_REALM` 传入容器。
+
+```bash
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-访问 http://localhost:5001 — 用 `admin` / 上面设置的密码登录。
+在宿主机配置 [HTTPS 反向代理](#51-tls-终端)，再用 `admin` 和 `.env` 中的初始密码登录 `https://registry.example.com`。本地开发可访问 `http://localhost:5001`。
 
 ---
 
 ## 3. 首次启动:会发生什么
+
+容器入口首次生成 32 字节随机值作为 Registry 上传签名密钥，以 `0600` 权限保存到 `/data/config/registry-secret`。以后启动读取同一份文件。
 
 dockery-api 进程按顺序做:
 
@@ -81,7 +91,7 @@ dockery-api 进程按顺序做:
 
 registry 进程通过 supervisord 的 priority=20 在 api 之后启动,启动前会**轮询 `/data/config/jwt-jwks.json`**(200 ms × 150 次,~30 s 超时)。
 
-nginx 最后起,统一暴露容器 `:5000`(对外 host `:5001`)。
+Caddy 最后启动，在容器的 `:5000` 提供统一 HTTP 入口。生产 Compose 将它映射到宿主机的 `5001`。
 
 ---
 
@@ -89,21 +99,22 @@ nginx 最后起,统一暴露容器 `:5000`(对外 host `:5001`)。
 
 ### 4.1 容器环境变量
 
-真正最常用的只有 3 个:
+| 变量 | 生产要求 | 说明 |
+|---|---|---|
+| `DOCKERY_ADMIN_PASSWORD` | **必填** | Compose 每次解析都要求有值。后端只在用户表为空时用它创建管理员，已有账号可通过 UI 或 `dockery-api user passwd` 改密。 |
+| `DOCKERY_PUBLIC_URL` | **必填** | Docker 客户端实际访问的 Dockery 地址，如 `https://registry.example.com`。容器自动追加 `/token`。本地开发默认 `http://localhost:5001`。 |
+| `DOCKERY_IMAGE` | 建议固定 | 选择已验证的镜像标签或摘要。默认值为 `ghcr.io/bizjs/dockery:latest`。此变量由 Compose 用来选镜像。 |
+| `DOCKERY_ADMIN_USERNAME` | 可选 | 默认 `admin`。仅在用户表为空时生效。 |
 
-| 变量 | 默认 | 场景 | 备注 |
-|---|---|---|---|
-| `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动 | 空 DB 才生效,之后忽略 |
-| `DOCKERY_ADMIN_PASSWORD` | — | **首次启动必填** | 未设 → api 进程 fatal |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | 总是要改 | 必须是 docker CLI 实际能访问到的 URL,例 `https://registry.example.com/token` |
+容器启动时为 Distribution 和 TagGuard 统一设置 token 地址。Docker 客户端从 `WWW-Authenticate` 响应头读取这个地址。迁移到仓库提供的 Compose 时，在 `.env` 填写 `DOCKERY_PUBLIC_URL`，再重新创建容器。
 
-> ⚠️ `REGISTRY_AUTH_TOKEN_REALM` 是 **distribution 自身**读的 env(不是 dockery-api 读的)。docker push/pull 拿 401 后会回源到这个 URL 去拿 JWT — 填错就登录失败。
-
-另有一批 distribution 原生的 `REGISTRY_*` 透传规则(见 §4.3)。
+升级时保留 `.env` 或部署系统中的变量，并继续挂载原来的 `/data`。管理员初始密码应存放在受保护的配置中。其他 Distribution 变量可以按需添加到 Compose 的 `environment`。见 [§4.3](#43-distribution-registry-配置registry_)。
 
 ### 4.2 dockery-api YAML 配置
 
 容器内位置:`/etc/dockery/config.yaml`(由 `docker/rootfs/etc/dockery/config.yaml` 烘焙到镜像里)。
+
+YAML 配置直接填写实际值。升级前，把自定义配置中的 `${key}` 或 `${key:default}` 替换成原先解析出的值。SQLite 连接串、签名密钥、JWKS 或 Webhook 密钥的路径中如果还留有占位符，API 会在打开存储前报错并指出对应的字段。
 
 **覆盖方式**:挂你自己的 config.yaml 到容器:
 
@@ -120,7 +131,7 @@ services:
 | 路径 | 类型 | 默认 | 作用 |
 |---|---|---|---|
 | `server.http.network` | string | `tcp` | 绑定协议 |
-| `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(nginx 代理到这里,不要改) |
+| `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(Caddy 代理到这里) |
 | `server.http.timeout` | duration | `5s` | HTTP handler 超时 |
 | `data.database.driver` | string | `sqlite` | 目前只支持 sqlite(modernc) |
 | `data.database.source` | string | 容器: `file:/data/db/dockery.db?cache=shared&_pragma=...` | DSN;pragma 里 WAL 日志模式 + 外键约束必须保留 |
@@ -129,7 +140,7 @@ services:
 | `dockery.token.issuer` | string | `dockery-api` | **必须**等于 registry `auth.token.issuer` |
 | `dockery.token.audience` | string | `dockery` | **必须**等于 registry `auth.token.service` |
 | `dockery.token.ttl_seconds` | int | `300` | 每次 `/token` 签发的 JWT 生命期(秒);建议保持 5 分钟 |
-| `dockery.token.public_url` | string | `""` | 留空 = 用请求 host;反代下别名不同时显式填 |
+| `dockery.token.public_url` | string | `""` | 单独启动 Go API 时的回退地址，环境变量优先。全部留空时 TagGuard 从请求推导。 |
 | `dockery.admin.username` | string | `admin` | 首启 admin 名(env 优先) |
 | `dockery.admin.password` | string | `""` | 首启 admin 密码(env 优先,**不建议写这里**) |
 | `dockery.session.ttl_hours` | int | `168` | UI 会话有效期(小时),默认 7 天 |
@@ -153,7 +164,8 @@ distribution 有**原生** env 替换机制:`REGISTRY_<A>_<B>_<C>=v` → `config
 
 | 变量 | 默认 | 作用 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | **必改**(见 §4.1) |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖。通过自定义部署配置显式传入容器时优先，值为完整 token 地址，如 `https://registry.example.com/token`。 |
+| `REGISTRY_HTTP_SECRET` | 从 `/data/config/registry-secret` 加载 | 可选覆盖。自定义部署显式传入容器时优先使用该值，磁盘上的密钥可供之后的默认启动继续使用。 |
 | `REGISTRY_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY` | `/data/registry` | 默认 OK;容器外挂 volume |
 | `REGISTRY_STORAGE_DELETE_ENABLED` | `true` | 必须为 true,否则 UI 删除不工作 |
@@ -175,7 +187,7 @@ environment:
 
 | 变量 | 原因 |
 |---|---|
-| `REGISTRY_HTTP_ADDR` | nginx 固定反代 `127.0.0.1:5001` |
+| `REGISTRY_HTTP_ADDR` | Caddy 固定反代 `127.0.0.1:5001` |
 | `REGISTRY_AUTH_TOKEN_ISSUER` | 改就必须同步改 `dockery.token.issuer`,否则验签失败 |
 | `REGISTRY_AUTH_TOKEN_SERVICE` | 同上,对应 `dockery.token.audience` |
 | `REGISTRY_AUTH_TOKEN_JWKS` | 固定 `/data/config/jwt-jwks.json`,和 keystore 输出路径绑死 |
@@ -191,12 +203,14 @@ environment:
 │   └── dockery.db         SQLite 主库 — users / repo_permissions / audit_log
 └── config/
     ├── jwt-private.pem    Ed25519 私钥(0600)— 单一真源
-    └── jwt-jwks.json      派生的 JWKS(每次启动覆写)
+    ├── jwt-jwks.json      派生的 JWKS(每次启动覆写)
+    └── registry-secret    Registry 上传签名密钥(0600)
 ```
 
 **备份 = `/data/` 整包打 tar**。任何时候只要保住:
 - `db/dockery.db` → 用户、权限、审计日志都还在
 - `config/jwt-private.pem` → 已签出去的 token 仍然能验(虽然 5 分钟就过期,但避免用户被迫重登)
+- `config/registry-secret` → Registry 重启后可以继续校验之前的上传状态
 - `registry/` → 镜像本身
 
 没 `jwt-private.pem` 就等于 registry 的信任根丢了 — 所有在途 token 作废,用户被迫全员重新 `docker login`。
@@ -205,83 +219,42 @@ environment:
 
 ## 5. 生产部署加固
 
-按清单走,每一项都是必做:
-
 ### 5.1 TLS 终端
 
-Dockery 容器内**不做 TLS**(v0.1 没集成 Let's Encrypt)。外面放个反代:
+内置 Caddy 在容器的 `:5000` 提供 HTTP，生产 Compose 发布宿主机的 `5001` 端口。同机部署 Caddy、nginx 或 Traefik 时，可将端口映射设为 `127.0.0.1:5001:5000`，由前置代理对外提供 HTTPS，并将请求转发到 `127.0.0.1:5001`。以下 Caddy 示例需要将域名解析到宿主机，并开放 TCP 80 和 443。
 
-```nginx
-# /etc/nginx/sites-enabled/dockery
-server {
-    listen 443 ssl http2;
-    server_name registry.example.com;
-
-    ssl_certificate     /etc/letsencrypt/live/registry.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/registry.example.com/privkey.pem;
-
-    # 镜像可能很大 — 取消 body 限制 + 关 buffering
-    client_max_body_size 0;
-    proxy_request_buffering off;
-    proxy_buffering off;
-    proxy_http_version 1.1;
-
-    location / {
-        proxy_pass http://127.0.0.1:5001;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 900s;
-    }
-}
-
-server {
-    listen 80;
-    server_name registry.example.com;
-    return 301 https://$host$request_uri;
+```caddyfile
+registry.example.com {
+    reverse_proxy 127.0.0.1:5001
 }
 ```
 
-对应的 docker-compose 覆盖:
+内置 Caddy 默认以直连对端作为请求来源。需要在审计日志中保留客户端地址时，可在内置 Caddyfile 的 `servers` 中用 `trusted_proxies` 指定实际连接到容器且已清理转发头的前置代理地址。
 
-```yaml
-services:
-  dockery:
-    environment:
-      REGISTRY_AUTH_TOKEN_REALM: https://registry.example.com/token
-    # 把容器 :5000 只绑本地,别暴露到公网
-    ports: !reset []
-    ports:
-      - "127.0.0.1:5001:5000"
-    volumes:
-      - ./cookie-secure.yaml:/etc/dockery/config.yaml:ro
+前置代理在另一台主机时，可将端口映射绑定到代理可达的私有地址，并用防火墙限制访问。前置代理也运行在 Docker 容器里时，可以通过共享网络访问 `dockery:5000`。
+
+为 HTTPS 登录启用 Secure Cookie 时，先从当前容器复制完整配置，将其中的 `dockery.session.cookie_secure` 改为 `true`。
+
+```bash
+docker cp dockery:/etc/dockery/config.yaml ./dockery-config.yaml
 ```
 
-`cookie-secure.yaml` 至少包含:
+将文件挂到生产 Compose 相应服务的 `volumes` 下，保留 `/data` 挂载。
 
 ```yaml
-dockery:
-  session:
-    cookie_secure: true     # ★ 生产强制
-    cookie_name: dockery_session
-    ttl_hours: 168
+volumes:
+  - dockery-data:/data
+  - ./dockery-config.yaml:/etc/dockery/config.yaml:ro
 ```
+
+运行 `docker compose -f docker-compose.ghcr.yml up -d` 使配置生效。之后通过 HTTPS 域名登录 UI。
 
 ### 5.2 日志 & 监控
 
 - **registry 日志**:`REGISTRY_LOG_LEVEL=info` 足够;排错时临时切 `debug`
-- **Prometheus**:registry 已经在 `127.0.0.1:5002/metrics` 暴露(我们写在 `config.yml` 里);如果要外采,加一行 nginx 反代:
+- **Prometheus** 指标位于容器内的 `127.0.0.1:5002/metrics`。可用 `docker exec dockery wget -qO- http://127.0.0.1:5002/metrics` 查看。对外采集时，应通过受访问控制的入口提供指标。
 
-  ```nginx
-  location = /metrics {
-      allow 10.0.0.0/8;
-      deny all;
-      proxy_pass http://127.0.0.1:5002/metrics;
-  }
-  ```
-
-- **dockery-api 日志**:kratos stdlog 走 stdout,`docker logs dockery` 看就行。结构化 JSON 目前没加。
+- **dockery-api 日志**使用 Go `slog` 输出到 stdout，可通过 `docker logs dockery` 查看。
 
 ### 5.3 备份
 
@@ -317,6 +290,22 @@ services:
 
 ## 6. 升级与回滚
 
+替换旧版生产 Compose 前，按 [§4.1](#41-容器环境变量) 补齐必填变量，并确认前置代理可以访问 [端口绑定](#51-tls-终端)。后续升级时，将 `DOCKERY_IMAGE` 更新为目标版本，保留 `/data` 让容器继续使用已有密钥。
+
+如果旧容器通过环境变量设置过 `REGISTRY_HTTP_SECRET`，可在升级前把旧值导入持久文件，避免切换上传签名密钥。以下命令从运行中的旧容器读取变量，已有持久文件时会停下。
+
+```bash
+docker exec dockery sh -euc '
+  : "${REGISTRY_HTTP_SECRET:?set in the existing container}"
+  umask 077
+  mkdir -p /data/config
+  set -C
+  printf "%s\n" "$REGISTRY_HTTP_SECRET" > /data/config/registry-secret
+'
+```
+
+直接升级且卷里还没有这个文件时，容器会生成新值。仍在进行的旧上传可能需要重新推送。
+
 **升级**:
 
 ```bash
@@ -345,20 +334,14 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 **Web UI**(管理员菜单 → Manage users):创建 / 改角色 / 改密 / 禁用 / 删除 / 管理 repo 模式。
 
-**CLI**(无 HTTP 即可用):
+**账号应急恢复**。无法登录 Web UI 时，在 Dockery 容器中查看账号，以实际管理员用户名替换示例中的 `admin`，再按提示重置密码。
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
-系统会拒绝:
-- 删或降最后一个 admin
-- 删自己、禁用自己
+系统会拒绝删除、禁用或降权最后一个启用的管理员，也会拒绝用户删除或禁用自己的账号。
 
 ### 7.2 垃圾回收
 
@@ -392,10 +375,11 @@ curl -b cookie.txt 'https://registry.example.com/api/audit?action=token.denied&l
 
 | 症状 | 原因 / 排查 |
 |---|---|
-| `docker login` 超时 | `REGISTRY_AUTH_TOKEN_REALM` 不是 CLI 能访问的 URL;检查 DNS / 防火墙 |
+| Compose 报 `required variable ... is missing a value` | 检查 `.env` 或部署环境中是否提供了 §4.1 的必填变量 |
+| `docker login` 超时 | 检查 `DOCKERY_PUBLIC_URL` 或 `REGISTRY_AUTH_TOKEN_REALM` 对应的域名、DNS 和防火墙设置 |
 | `docker push` 401 `invalid_token` | `dockery.token.issuer` / `audience` 和 registry `auth.token.issuer` / `service` 不一致;**或** `jwt-jwks.json` 丢了(重启 api 会自动重建) |
 | 启动后 registry 进程一直 "RESTARTING" | jwt-jwks.json 30 s 内没出现 → 看 `docker logs dockery | grep dockery-api`,十有八九 DB 打不开(volume 权限)或 admin 密码没设 |
-| UI 登录后立刻又被踢回登录页 | `cookie_secure: true` 但反代没 `X-Forwarded-Proto https` → 浏览器不回传 cookie |
+| UI 登录后立刻又被踢回登录页 | 启用 `cookie_secure: true` 后通过 HTTPS 域名访问 UI，并检查浏览器是否接收了会话 Cookie |
 | 删镜像 UI 返 503 "registry is in maintenance" | 有 GC 在跑,等它结束(Maintenance 页可以看状态) |
 | GC 提示 "already in progress" | 上一次 GC 卡住了;`docker exec dockery supervisorctl status` 看 registry 是不是 STOPPED,手动 `start registry` 后 volume 里删掉 `/run/dockery-gc.lock`(若存在)再重试 |
 | SQLite "database is locked" | 并发大 / volume 在网络盘上;确认 volume 是本地磁盘,不要放 NFS |

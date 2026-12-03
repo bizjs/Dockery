@@ -6,7 +6,7 @@ interface State {
   username: string;
   password: string;
   submitting: boolean;
-  error: string | null;
+  error: 'required' | 'invalidCredentials' | 'failed' | null;
 }
 
 export class LoginViewModel extends ViewModelBase<State> {
@@ -26,7 +26,7 @@ export class LoginViewModel extends ViewModelBase<State> {
   async submit(): Promise<boolean> {
     const { username, password } = this.data;
     if (!username || !password) {
-      this.data.error = 'Username and password are required';
+      this.data.error = 'required';
       return false;
     }
     Object.assign(this.data, { submitting: true, error: null });
@@ -35,8 +35,8 @@ export class LoginViewModel extends ViewModelBase<State> {
       this.data.submitting = false;
       return true;
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Login failed';
-      Object.assign(this.data, { submitting: false, error: msg });
+      const error = err instanceof ApiError && err.code === 40101 ? 'invalidCredentials' : 'failed';
+      Object.assign(this.data, { submitting: false, error });
       return false;
     }
   }

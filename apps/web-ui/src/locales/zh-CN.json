@@ -1,0 +1,357 @@
+{
+  "language": "语言",
+  "login": {
+    "description": "登录以管理镜像仓库",
+    "username": "用户名",
+    "password": "密码",
+    "submit": "登录",
+    "submitting": "正在登录…",
+    "error": {
+      "required": "请输入用户名和密码。",
+      "invalidCredentials": "用户名或密码不正确。",
+      "failed": "登录失败，请重试。"
+    }
+  },
+  "userMenu": {
+    "signedInAs": "当前账号：{{username}}",
+    "manageUsers": "用户管理",
+    "settings": "设置",
+    "maintenance": "维护",
+    "auditLog": "审计日志",
+    "signOut": "退出登录",
+    "roles": {
+      "admin": "管理员",
+      "write": "读写",
+      "view": "只读"
+    },
+    "password": {
+      "title": "修改密码",
+      "description": "请输入当前密码，并设置至少 8 个字符的新密码。",
+      "current": "当前密码",
+      "new": "新密码",
+      "cancel": "取消",
+      "close": "关闭",
+      "saving": "正在保存…",
+      "updated": "密码已更新。",
+      "error": {
+        "tooShort": "新密码至少需要 8 个字符。",
+        "currentRequired": "请输入当前密码。",
+        "currentIncorrect": "当前密码不正确。",
+        "failed": "修改密码失败，请重试。"
+      }
+    }
+  },
+  "common": {
+    "actions": "操作",
+    "architecture": "架构",
+    "back": "返回",
+    "cancel": "取消",
+    "close": "关闭",
+    "copyValue": "复制 {{value}}",
+    "copied": "已复制 {{value}}",
+    "copyFailed": "复制失败。",
+    "created": "创建时间",
+    "delete": "删除",
+    "deleting": "正在删除…",
+    "digest": "摘要",
+    "loading": "正在加载…",
+    "refresh": "刷新",
+    "retry": "重试",
+    "save": "保存",
+    "saving": "正在保存…",
+    "size": "大小",
+    "morePlatforms_one": "{{platform}}，另有 {{count}} 个平台",
+    "morePlatforms_other": "{{platform}}，另有 {{count}} 个平台",
+    "pagination": {
+      "range": "显示第 <strong>{{from}}–{{to}}</strong> 条，共 <strong>{{total}}</strong> 条",
+      "rowsPerPage": "每页行数",
+      "first": "第一页",
+      "previous": "上一页",
+      "next": "下一页",
+      "last": "最后一页",
+      "page": "第 <strong>{{current}}</strong> / {{total}} 页"
+    },
+    "notifications": "通知"
+  },
+  "search": {
+    "images": "搜索镜像…",
+    "clear": "清除搜索"
+  },
+  "footer": {
+    "author": "由 <author>hstarorg</author> 开发",
+    "docs": "文档"
+  },
+  "authGuard": {
+    "denied": "访问被拒绝",
+    "adminOnly": "此页面仅限管理员访问。你当前的角色为 <role>{{role}}</role>。"
+  },
+  "errorPage": {
+    "title": "页面出错了",
+    "message": "发生了意外错误。",
+    "home": "返回首页"
+  },
+  "catalog": {
+    "title": "镜像",
+    "count_one": "共 {{count}} 个镜像",
+    "count_other": "共 {{count}} 个镜像",
+    "image": "镜像",
+    "latestTag": "最新标签",
+    "latestTagHelp": "优先使用 latest，其次选择版本号最高的 SemVer 标签。没有 SemVer 标签时，取按字典序排列的最后一个标签。大小、创建时间和架构取自所选标签对应的镜像。",
+    "tagCount": "标签数",
+    "noMatches": "未找到匹配的镜像。",
+    "empty": "暂无镜像。",
+    "loadError": "无法加载镜像列表。"
+  },
+  "tags": {
+    "missingImage": "未指定镜像。",
+    "count_one": "共 {{count}} 个标签",
+    "count_other": "共 {{count}} 个标签",
+    "loading": "正在加载标签…",
+    "empty": "此镜像暂无标签。",
+    "column": "标签",
+    "details": "详情",
+    "selectPage": "选择本页所有标签",
+    "select": "选择标签 {{tag}}",
+    "selected": "已选中 <strong>{{count}}</strong> 个标签",
+    "clearSelection": "清除选择",
+    "deleteLabel": "删除此标签",
+    "deleteTitle": "删除镜像清单？",
+    "deleteDescription": "将删除 {{image}}:{{tag}} 指向的清单。",
+    "deleteWarning": "同一镜像下指向同一清单的其他标签也会被移除。此操作无法撤销。",
+    "bulkDelete_one": "删除 {{count}} 个标签",
+    "bulkDelete_other": "删除 {{count}} 个标签",
+    "bulkTitle_one": "删除 {{count}} 个标签？",
+    "bulkTitle_other": "删除 {{count}} 个标签？",
+    "bulkDescription": "将删除镜像 {{image}} 中所选标签指向的清单。",
+    "bulkProgress": "正在删除标签（{{current}} / {{total}}）…",
+    "bulkFailed_one": "有 {{count}} 个标签删除失败。",
+    "bulkFailed_other": "有 {{count}} 个标签删除失败。",
+    "bulkRetry": "删除失败的标签仍处于选中状态。关闭此弹窗后可重试。",
+    "bulkResult": "标签删除请求：{{deleted}} 个成功，{{failed}} 个失败。",
+    "manifestDeleted": "已删除镜像清单。",
+    "deleted_one": "已删除 {{count}} 个标签。",
+    "deleted_other": "已删除 {{count}} 个标签。",
+    "error": {
+      "load": "无法加载此镜像的标签。",
+      "remove": "无法删除标签，请重试。"
+    }
+  },
+  "tagDetails": {
+    "title": "标签详情：{{reference}}",
+    "pullCommand": "拉取命令",
+    "platforms": "平台（{{count}}）",
+    "platformDigest": "{{platform}} 摘要",
+    "os": "操作系统",
+    "workingDir": "工作目录",
+    "ports": "暴露端口",
+    "layers": "镜像层",
+    "layerCount_one": "{{count}} 层",
+    "layerCount_other": "{{count}} 层",
+    "totalSize": "总大小（所有平台）",
+    "bytes_one": "{{count, number}} 字节",
+    "bytes_other": "{{count, number}} 字节",
+    "command": "默认命令（CMD）",
+    "environment": "环境变量",
+    "labels": "元数据标签",
+    "history": "构建历史",
+    "buildCommand": "构建命令",
+    "comment": "备注",
+    "noDigest": "无摘要",
+    "description": "镜像配置及拉取命令。"
+  },
+  "settings": {
+    "description": "管理持久化的镜像仓库设置。更改立即生效并记录到审计日志。",
+    "registry": "镜像仓库",
+    "registryDescription": "配置镜像推送和标签规则。",
+    "protection": "标签覆盖保护",
+    "protectionDescription": "防止已有标签指向不同的清单摘要。仍可重新推送相同摘要，也可覆盖例外列表中的标签。",
+    "loadingPolicy": "正在加载当前策略…",
+    "policyUnavailable": "当前策略未知",
+    "reloadPolicy": "重新加载策略",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "enabledWithExceptions": "已有标签受保护，以下标签除外：{{tags}}。",
+    "enabledWithoutExceptions": "已有标签不能指向其他摘要。当前没有例外标签。",
+    "disabledDescription": "允许覆盖已有标签。这是默认行为。",
+    "defaultVersion": "使用默认值 · 尚未保存 · 版本 0",
+    "updated": "由 {{actor}} 于 {{date}} 更新 · 版本 {{version}}",
+    "exceptions": "覆盖例外",
+    "exceptionsHelp": "使用逗号分隔完整的标签名称。例如，添加 <code>latest</code> 后仍可更新该标签。留空会保护所有已有标签。启用保护后可编辑例外列表，切换保护状态前请先保存修改。",
+    "saveExceptions": "保存例外",
+    "enableTitle": "启用标签覆盖保护？",
+    "disableTitle": "停用标签覆盖保护？",
+    "enableWithExceptions": "启用后，除名称与例外列表完全匹配的标签外，所有已有标签都将受到保护。",
+    "enableWithoutExceptions": "包括 latest 在内，所有已有标签都不能再指向不同的摘要。",
+    "disableDescription": "所有拥有推送权限的用户都将可以让已有标签指向不同的镜像摘要。",
+    "immediate": "此更改立即生效，无需重启 Dockery。",
+    "enable": "启用保护",
+    "disable": "停用保护",
+    "updateExceptionsTitle": "更新覆盖例外？",
+    "clearExceptionsTitle": "移除所有覆盖例外？",
+    "updateExceptionsDescription": "保护启用后，以下标签仍可被覆盖：{{tags}}。",
+    "clearExceptionsDescription": "保护启用后，包括 latest 在内的所有已有标签都将受到保护。",
+    "exactMatch": "仅匹配完整的标签名称。此更改立即生效。",
+    "toast": {
+      "enabled": "已启用标签覆盖保护。",
+      "disabled": "已停用标签覆盖保护。",
+      "exceptionsUpdated": "已更新覆盖例外。",
+      "exceptionsCleared": "已移除所有覆盖例外。"
+    },
+    "error": {
+      "tooMany": "最多可填写 128 个覆盖例外。",
+      "invalidTag": "无效的标签名称：{{tag}}",
+      "load": "无法加载镜像仓库设置。",
+      "conflict": "其他管理员已修改此策略。请检查当前设置后重试。",
+      "invalidPolicy": "策略更新无效。请检查当前设置后重试。",
+      "update": "无法更新设置。已重新加载服务器上的当前设置。",
+      "unknown": "无法确认更新结果，也无法加载服务器上的当前设置。请重试后再进行更改。"
+    }
+  },
+  "maintenance": {
+    "description": "维护镜像仓库。相关操作会记录到审计日志。",
+    "gc": "垃圾回收",
+    "gcDescription": "清理未被引用的 Blob，释放磁盘空间。回收期间，Docker 推送、拉取和标签删除暂不可用。",
+    "offline": "垃圾回收期间，镜像仓库将暂时下线。",
+    "command": "服务器会运行 <command>registry garbage-collect</command>。启用 <command>--delete-untagged</command> 后，也会清理无标签的清单及其不再被引用的 Blob。",
+    "completed": "已完成，用时 {{duration}}。",
+    "failed": "运行 {{duration}} 后失败。",
+    "duration": {
+      "ms": "{{value, number}} 毫秒",
+      "seconds": "{{value, number(minimumFractionDigits: 1; maximumFractionDigits: 1)}} 秒",
+      "minutes": "{{minutes}} 分 {{seconds}} 秒"
+    },
+    "running": "正在进行垃圾回收…",
+    "run": "开始垃圾回收",
+    "wait": "请保持此标签页打开以查看结果。服务器会停止镜像仓库、回收空间并重启仓库。离开此页面后操作仍将继续。",
+    "confirmTitle": "开始垃圾回收？",
+    "confirmDescription": "镜像仓库将停止运行，完成清理后重新启动。在操作完成前，Docker 推送和拉取将失败。移除的 Blob 无法恢复。",
+    "error": {
+      "busy": "垃圾回收已在进行中，请稍后重试。",
+      "failed": "无法执行垃圾回收。"
+    }
+  },
+  "audit": {
+    "description": "认证和管理操作记录，按时间从新到旧排序。",
+    "actor": "操作者",
+    "actorSearch": "按操作者名称搜索",
+    "action": "操作",
+    "anyAction": "所有操作",
+    "since": "开始时间",
+    "until": "结束时间",
+    "apply": "应用筛选",
+    "clear": "清除",
+    "timestamp": "时间",
+    "target": "目标",
+    "clientIp": "客户端 IP",
+    "empty": "暂无审计记录。",
+    "noMatches": "没有符合筛选条件的审计记录。",
+    "entriesEmpty": "共 0 条记录",
+    "scope": "权限范围",
+    "loadError": "无法加载审计日志。",
+    "gcFailed": "垃圾回收失败",
+    "events": {
+      "token": {
+        "issued": "令牌已签发",
+        "denied": "令牌签发被拒绝"
+      },
+      "auth": {
+        "login": {
+          "success": "登录成功",
+          "failure": "登录失败"
+        }
+      },
+      "user": {
+        "created": "已创建用户",
+        "role_changed": "已更改用户角色",
+        "disabled": "已停用用户",
+        "enabled": "已启用用户",
+        "deleted": "已删除用户",
+        "password_changed": "已更改密码"
+      },
+      "permission": {
+        "granted": "已添加仓库匹配规则",
+        "updated": "已更新仓库匹配规则",
+        "revoked": "已移除仓库匹配规则"
+      },
+      "image": {
+        "deleted": "已删除镜像清单"
+      },
+      "gc": {
+        "started": "垃圾回收已开始",
+        "completed": "垃圾回收已结束"
+      },
+      "key": {
+        "rotated": "已轮换签名密钥"
+      },
+      "registry": {
+        "cache": {
+          "resynced": "已触发镜像列表缓存同步"
+        },
+        "reconcile": {
+          "added": "镜像已加入列表刷新队列",
+          "removed": "已从镜像列表缓存中移除镜像"
+        },
+        "policy": {
+          "updated": "已更改仓库策略"
+        },
+        "tag": {
+          "overwrite_denied": "已阻止标签覆盖"
+        }
+      }
+    }
+  },
+  "users": {
+    "title": "用户",
+    "count": "共 {{count}} 名用户。角色决定用户可执行哪些操作。",
+    "role": "角色",
+    "status": "状态",
+    "empty": "暂无用户。",
+    "you": "（你）",
+    "active": "已启用",
+    "disabled": "已停用",
+    "adminAccess": "管理员拥有完整权限",
+    "managePermissions": "管理仓库权限",
+    "cannotDeleteSelf": "无法删除自己的账号",
+    "deleteUser": "删除用户",
+    "deleteTitle": "删除用户？",
+    "deleteDescription": "用户 {{username}} 及其全部仓库权限将被永久删除。该用户会在下次请求时退出登录。",
+    "createTitle": "创建用户",
+    "createDescription": "<strong>{{admin}}</strong> 拥有完整权限。<strong>{{write}}</strong> 可在获准的仓库中拉取、推送和删除镜像。<strong>{{view}}</strong> 只能拉取镜像。",
+    "creating": "正在创建…",
+    "create": "创建",
+    "passwordHint": "至少 8 个字符。",
+    "resetPassword": "重置密码",
+    "resetDescription": "为 {{username}} 设置新密码。该用户需要在下次请求时重新登录。",
+    "permissions": {
+      "title": "{{username}} 的仓库权限",
+      "description": "{{role}} 角色决定此用户可在匹配的仓库中执行哪些操作。列表为空时，角色权限适用于所有仓库。添加匹配规则可限制访问范围。",
+      "addLabel": "添加匹配规则",
+      "help": "使用空格或逗号分隔规则。<code>*</code> 匹配所有仓库，<code>alice/*</code> 匹配 <code>alice</code> 下一级的仓库，<code>alice/app</code> 匹配指定仓库。",
+      "adding": "正在添加…",
+      "add": "添加",
+      "pattern": "匹配规则",
+      "added": "添加时间",
+      "empty": "暂无匹配规则。此用户的角色权限适用于所有仓库。",
+      "revoke": "移除规则 {{pattern}}"
+    },
+    "error": {
+      "load": "无法加载用户列表。",
+      "create": "无法创建用户。",
+      "usernameConflict": "无法创建用户。请检查用户名是否已被使用。",
+      "shortPassword": "密码至少需要 8 个字符。",
+      "delete": "无法删除用户。",
+      "deleteAdmin": "无法删除最后一位管理员。",
+      "status": "无法更改账号状态。",
+      "role": "无法更改用户角色。",
+      "demoteAdmin": "无法更改最后一位管理员的角色。",
+      "password": "无法重置密码。",
+      "permissionsLoad": "无法加载仓库权限。",
+      "permissionsAdd": "无法添加仓库匹配规则。",
+      "permissionsUpdate": "无法更新匹配规则。",
+      "permissionsConflict": "该用户已有此匹配规则。",
+      "permissionsRevoke": "无法移除匹配规则。",
+      "patternsRequired": "请输入至少一条匹配规则。",
+      "patternRequired": "请输入匹配规则。"
+    }
+  }
+}

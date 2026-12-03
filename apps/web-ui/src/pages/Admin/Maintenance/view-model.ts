@@ -7,7 +7,7 @@ interface State {
   running: boolean;
   /** Most recent successful GC response, kept for post-run display. */
   lastResult: GCResult | null;
-  error: string | null;
+  error: 'maintenance.error.busy' | 'maintenance.error.failed' | null;
 }
 
 /** MaintenanceViewModel tracks the single-flight GC action and its outcome.
@@ -41,15 +41,12 @@ export class MaintenanceViewModel extends ViewModelBase<State> {
       const result = await maintenanceService.triggerGC();
       Object.assign(this.data, { running: false, lastResult: result });
     } catch (err) {
-      let message = 'Garbage collection failed';
-      if (err instanceof ApiError) {
-        if (err.status === 409) {
-          message = 'Another garbage collection is already in progress. Try again shortly.';
-        } else {
-          message = err.message;
-        }
-      }
-      Object.assign(this.data, { running: false, error: message });
+      Object.assign(this.data, {
+        running: false,
+        error: err instanceof ApiError && err.status === 409
+          ? 'maintenance.error.busy'
+          : 'maintenance.error.failed',
+      });
     }
   }
 }

@@ -1,6 +1,5 @@
 import { ViewModelBase } from 'bizify';
 import { auditService, type AuditEntry, type AuditAction } from '@/services/audit.service';
-import { ApiError } from '@/services/api';
 
 interface FormState {
   /** free-text actor (substring match, case-insensitive on the server) */
@@ -20,7 +19,7 @@ interface State {
   offset: number;
 
   loading: boolean;
-  error: string | null;
+  error: 'audit.loadError' | null;
   items: AuditEntry[];
   total: number;
 
@@ -130,10 +129,10 @@ export class AuditViewModel extends ViewModelBase<State> {
         loading: false,
         expanded: new Set(), // collapse on page change — detail rarely matters after filter swap
       });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         loading: false,
-        error: err instanceof ApiError ? err.message : 'Failed to load audit log',
+        error: 'audit.loadError',
       });
     }
   }

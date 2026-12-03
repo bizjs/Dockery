@@ -1,25 +1,27 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"time"
 
 	"api/internal/biz"
+	"api/internal/httpapi"
 
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
-// AdminService hosts endpoints only admins reach: maintenance
-// operations (GC, key rotation — the latter still M4) and audit log
-// queries.
+// AdminService handles registry maintenance, policy and audit endpoints.
 type AdminService struct {
-	audit *biz.AuditUsecase
-	gc    *biz.GCRunner
+	audit  *biz.AuditUsecase
+	gc     *biz.GCRunner
+	policy *biz.RegistryPolicyBiz
 }
 
-func NewAdminService(audit *biz.AuditUsecase, gc *biz.GCRunner) *AdminService {
-	return &AdminService{audit: audit, gc: gc}
+func NewAdminService(audit *biz.AuditUsecase, gc *biz.GCRunner, policy *biz.RegistryPolicyBiz) *AdminService {
+	return &AdminService{audit: audit, gc: gc, policy: policy}
 }
 
 // --- DTOs ---
@@ -34,11 +36,6 @@ type GCResponse struct {
 	DurationMs int64  `json:"duration_ms"`
 	Error      string `json:"error,omitempty"`
 	OutputTail string `json:"output_tail,omitempty"`
-}
-
-type RotateKeyResponse struct {
-	OldFingerprint string `json:"old_fingerprint"`
-	NewFingerprint string `json:"new_fingerprint"`
 }
 
 type AuditEntryView struct {
@@ -59,12 +56,12 @@ type AuditListView struct {
 }
 
 type AuditQuery struct {
-	Actor  string `form:"actor" validate:"omitempty,max=64"`
-	Action string `form:"action" validate:"omitempty,max=64"`
-	Since  int64  `form:"since"` // unix seconds inclusive
-	Until  int64  `form:"until"`
-	Limit  int    `form:"limit" validate:"omitempty,min=1,max=500"`
-	Offset int    `form:"offset" validate:"omitempty,min=0"`
+	Actor  string `json:"actor" validate:"omitempty,max=64"`
+	Action string `json:"action" validate:"omitempty,max=64"`
+	Since  int64  `json:"since"` // unix seconds inclusive
+	Until  int64  `json:"until"`
+	Limit  int    `json:"limit" validate:"omitempty,min=1,max=500"`
+	Offset int    `json:"offset" validate:"omitempty,min=0"`
 }
 
 // --- Handlers ---
@@ -77,16 +74,16 @@ type AuditQuery struct {
 // GC failures (supervisorctl missing, registry binary error, etc.) are
 // surfaced as 200 with success=false + error + output_tail rather than
 // a bare 500 — the underlying command output is the only useful
-// diagnostic, and dropping it behind kratoscarf's generic
+// diagnostic, and dropping it behind a generic
 // "internal server error" frustrated the operator case this endpoint
 // exists to serve.
 //
 // See biz/gc.go for the orchestration details.
-func (s *AdminService) TriggerGC(ctx *router.Context) error {
-	result, err := s.gc.Run(ctx.Context(), sessionUsername(ctx), ctx.ClientIP())
+func (s *AdminService) TriggerGC(ctx *echo.Context) error {
+	result, err := s.gc.Run(ctx.Request().Context(), sessionUsername(ctx), ctx.RealIP())
 	if err != nil {
 		if errors.Is(err, biz.ErrGCAlreadyRunning) {
-			return response.NewBizError(http.StatusConflict, 40901, "gc already in progress")
+			return httpapi.NewError(http.StatusConflict, 40901, "gc already in progress")
 		}
 		resp := GCResponse{
 			Success: false,
@@ -96,9 +93,9 @@ func (s *AdminService) TriggerGC(ctx *router.Context) error {
 			resp.DurationMs = result.Duration.Milliseconds()
 			resp.OutputTail = tailLines(result.Output, 40)
 		}
-		return ctx.Success(resp)
+		return httpapi.Success(ctx, resp)
 	}
-	return ctx.Success(GCResponse{
+	return httpapi.Success(ctx, GCResponse{
 		Success:    true,
 		DurationMs: result.Duration.Milliseconds(),
 		OutputTail: tailLines(result.Output, 40),
@@ -110,19 +107,19 @@ func (s *AdminService) TriggerGC(ctx *router.Context) error {
 // supervisorctl so the new public key is loaded. All previously issued
 // registry tokens become invalid immediately — users must re-login
 // on both UI and docker CLI.
-func (s *AdminService) RotateKey(ctx *router.Context) error {
+func (s *AdminService) RotateKey(ctx *echo.Context) error {
 	// TODO(M4)
-	return errNotImplemented()
+	return httpapi.NewError(http.StatusNotImplemented, 50100, "not implemented yet")
 }
 
 // Audit returns a filtered slice of the audit_log table, most recent
 // first. Limit defaults to 100 and is capped at 500.
-func (s *AdminService) Audit(ctx *router.Context) error {
+func (s *AdminService) Audit(ctx *echo.Context) error {
 	var q AuditQuery
-	if err := ctx.BindQuery(&q); err != nil {
+	if err := httpapi.BindQuery(ctx, &q); err != nil {
 		return err
 	}
-	rows, total, err := s.audit.Query(ctx.Context(), biz.AuditFilter{
+	rows, total, err := s.audit.Query(ctx.Request().Context(), biz.AuditFilter{
 		Actor:  q.Actor,
 		Action: q.Action,
 		Since:  q.Since,
@@ -131,7 +128,7 @@ func (s *AdminService) Audit(ctx *router.Context) error {
 		Offset: q.Offset,
 	})
 	if err != nil {
-		return response.ErrInternal.WithCause(err)
+		return httpapi.ErrInternal.WithCause(err)
 	}
 	items := make([]AuditEntryView, 0, len(rows))
 	for _, r := range rows {
@@ -147,7 +144,7 @@ func (s *AdminService) Audit(ctx *router.Context) error {
 			Detail:   r.Detail,
 		})
 	}
-	return ctx.Success(AuditListView{Items: items, Total: total})
+	return httpapi.Success(ctx, AuditListView{Items: items, Total: total})
 }
 
 // tailLines returns the last N lines of s. Used to keep GC response
@@ -167,4 +164,99 @@ func tailLines(s string, n int) string {
 		}
 	}
 	return s
+}
+
+type RegistryPolicyView struct {
+	PreventTagOverwrite bool     `json:"prevent_tag_overwrite"`
+	OverwriteExclusions []string `json:"overwrite_exclusions"`
+	Version             int64    `json:"version"`
+	UpdatedAt           int64    `json:"updated_at"`
+	UpdatedBy           string   `json:"updated_by"`
+}
+
+type UpdateRegistryPolicyRequest struct {
+	PreventTagOverwrite *bool     `json:"prevent_tag_overwrite" validate:"required"`
+	OverwriteExclusions *[]string `json:"overwrite_exclusions" validate:"omitempty,max=128,dive,max=128"`
+	Version             *int64    `json:"version" validate:"required,min=0"`
+}
+
+func (s *AdminService) GetRegistryPolicy(ctx *echo.Context) error {
+	p, err := s.policy.Get()
+	if err != nil {
+		return httpapi.ErrInternal.WithCause(err)
+	}
+	return httpapi.Success(ctx, toRegistryPolicyView(p))
+}
+
+func (s *AdminService) UpdateRegistryPolicy(ctx *echo.Context) error {
+	var req UpdateRegistryPolicyRequest
+	if err := httpapi.BindBody(ctx, &req); err != nil {
+		return err
+	}
+
+	before, err := s.policy.Get()
+	if err != nil {
+		return httpapi.ErrInternal.WithCause(err)
+	}
+	actor := sessionUsername(ctx)
+	overwriteExclusions := before.OverwriteExclusions
+	if req.OverwriteExclusions != nil {
+		overwriteExclusions = *req.OverwriteExclusions
+	}
+	updated, err := s.policy.Update(
+		ctx.Request().Context(),
+		*req.Version,
+		*req.PreventTagOverwrite,
+		overwriteExclusions,
+		actor,
+	)
+	if err != nil {
+		switch {
+		case errors.Is(err, biz.ErrRegistryPolicyConflict):
+			return httpapi.NewError(http.StatusConflict, 40902, "registry policy was changed by another administrator")
+		case errors.Is(err, biz.ErrRegistryPolicyInvalid):
+			return httpapi.NewError(http.StatusUnprocessableEntity, 42202, err.Error())
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+			return httpapi.NewError(http.StatusServiceUnavailable, 50301, "registry policy switch timed out")
+		default:
+			return httpapi.ErrInternal.WithCause(err)
+		}
+	}
+
+	if before.PreventTagOverwrite != updated.PreventTagOverwrite ||
+		!slices.Equal(before.OverwriteExclusions, updated.OverwriteExclusions) {
+		s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
+			Actor:    actor,
+			Action:   biz.ActionRegistryPolicyUpdated,
+			Target:   "tag-overwrite-protection",
+			ClientIP: ctx.RealIP(),
+			Success:  true,
+			Detail: map[string]any{
+				"before": map[string]any{
+					"prevent_tag_overwrite": before.PreventTagOverwrite,
+					"overwrite_exclusions":  before.OverwriteExclusions,
+				},
+				"after": map[string]any{
+					"prevent_tag_overwrite": updated.PreventTagOverwrite,
+					"overwrite_exclusions":  updated.OverwriteExclusions,
+				},
+				"version": updated.Version,
+			},
+		})
+	}
+	return httpapi.Success(ctx, toRegistryPolicyView(updated))
+}
+
+func toRegistryPolicyView(p *biz.RegistryPolicy) RegistryPolicyView {
+	updatedAt := int64(0)
+	if !p.UpdatedAt.Equal(time.Time{}) {
+		updatedAt = p.UpdatedAt.Unix()
+	}
+	return RegistryPolicyView{
+		PreventTagOverwrite: p.PreventTagOverwrite,
+		OverwriteExclusions: p.OverwriteExclusions,
+		Version:             p.Version,
+		UpdatedAt:           updatedAt,
+		UpdatedBy:           p.UpdatedBy,
+	}
 }

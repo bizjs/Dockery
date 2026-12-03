@@ -2,12 +2,11 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
 	"api/internal/util/registryfetch"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 // Reconciler bridges any drift between distribution's /v2/_catalog and
@@ -20,7 +19,7 @@ type Reconciler struct {
 	meta     *RepoMetaUsecase
 	registry *registryfetch.Client
 	audit    *AuditUsecase
-	logger   *log.Helper
+	logger   *slog.Logger
 	interval time.Duration
 
 	once   sync.Once
@@ -43,7 +42,7 @@ func NewReconciler(
 	registry *registryfetch.Client,
 	audit *AuditUsecase,
 	cfg ReconcilerConfig,
-	logger log.Logger,
+	logger *slog.Logger,
 ) *Reconciler {
 	interval := cfg.Interval
 	if interval <= 0 {
@@ -53,7 +52,7 @@ func NewReconciler(
 		meta:     meta,
 		registry: registry,
 		audit:    audit,
-		logger:   log.NewHelper(log.With(logger, "module", "biz/reconciler")),
+		logger:   logger.With("module", "biz/reconciler"),
 		interval: interval,
 	}
 }
@@ -130,12 +129,12 @@ const staleRefreshAge = 24 * time.Hour
 func (r *Reconciler) ReconcileOnce(ctx context.Context) {
 	upstream, err := r.fetchCatalog(ctx)
 	if err != nil {
-		r.logger.Warnf("catalog fetch: %v", err)
+		r.logger.Warn("catalog fetch failed", "error", err)
 		return
 	}
 	cached, err := r.meta.AllRepos(ctx)
 	if err != nil {
-		r.logger.Warnf("cached list: %v", err)
+		r.logger.Warn("cached list failed", "error", err)
 		return
 	}
 
@@ -162,7 +161,7 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) {
 		}
 		removed++
 		if err := r.meta.DeleteRepo(ctx, repo); err != nil {
-			r.logger.Warnf("delete %s: %v", repo, err)
+			r.logger.Warn("cache delete failed", "repo", repo, "error", err)
 			continue
 		}
 		r.audit.Write(ctx, AuditEntry{
@@ -178,15 +177,14 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) {
 		// Don't bail — the add/remove work above already happened and
 		// stale-refresh is a self-healing optimization, not a hard
 		// requirement. Just log and let the next cycle retry.
-		r.logger.Warnf("list stale: %v", err)
+		r.logger.Warn("listing stale repos failed", "error", err)
 	}
 	for _, repo := range stale {
 		r.meta.EnqueueRefresh(repo)
 	}
 
 	if added > 0 || removed > 0 || len(stale) > 0 {
-		r.logger.Infof("reconcile: +%d / -%d / stale=%d (upstream=%d, cache=%d)",
-			added, removed, len(stale), len(upstream), len(cached))
+		r.logger.Info("catalog reconciled", "added", added, "removed", removed, "stale", len(stale), "upstream", len(upstream), "cached", len(cached))
 	}
 }
 

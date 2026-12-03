@@ -1,0 +1,9 @@
+{
+  "name": "dockery-e2e",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.5.1",
+  "devDependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

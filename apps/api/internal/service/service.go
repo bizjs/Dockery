@@ -2,16 +2,13 @@ package service
 
 import "github.com/google/wire"
 
-// ProviderSet wires every kratoscarf-router-based service into a single
+// ProviderSet wires every HTTP service into a single
 // Services bundle so the HTTP server receives one dependency instead of
 // a positional list that grows with every new endpoint group.
 var ProviderSet = wire.NewSet(
-	NewSystemService,
 	NewAuthService,
 	NewUserService,
-	NewPermissionService,
 	NewRegistryService,
-	NewRegistryPolicyService,
 	NewTagGuardService,
 	NewTokenService,
 	NewAdminService,
@@ -21,14 +18,11 @@ var ProviderSet = wire.NewSet(
 
 // Services aggregates all Dockery service objects.
 type Services struct {
-	System         *SystemService
-	Auth           *AuthService
-	User           *UserService
-	Permission     *PermissionService
-	Registry       *RegistryService
-	RegistryPolicy *RegistryPolicyService
-	TagGuard       *TagGuardService
-	Token          *TokenService
-	Admin          *AdminService
-	Webhook        *WebhookService
+	Auth     *AuthService
+	User     *UserService
+	Registry *RegistryService
+	TagGuard *TagGuardService
+	Token    *TokenService
+	Admin    *AdminService
+	Webhook  *WebhookService
 }

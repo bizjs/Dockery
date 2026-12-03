@@ -16,7 +16,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 - ✅ Web UI：镜像目录、标签、详情（layer history / config / labels / cmd / env / exposed ports）、删除；
 - ✅ 账户系统：用户 / 角色三档（`admin` / `write` / `view`） / per-repo 仓库模式（glob 通配）；
 - ✅ 统一认证：Docker CLI 与 Web UI 共用同一套账户与权限；
-- ✅ 单镜像：nginx + dockery-api + registry 由 supervisord 管控（原计划 s6-overlay，详见 §2.1 与 §13.9）。
+- ✅ 单镜像：Caddy + dockery-api + registry 由 supervisord 管控（原计划 s6-overlay，详见 §2.1 与 §13.9）。
 
 ### 1.4 非目标
 - ❌ 不做 Harbor 级的镜像扫描、签名、复制、webhook 编排；
@@ -33,7 +33,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 ```
                    外部端口 :5001 (host → :5000 container)
                             │
-                         [nginx]
+                         [Caddy]
       ┌─────────────┬─────────────┬────────────────┐
       │             │             │                │
      / 静态       /token       /api/*            /v2/*
@@ -52,14 +52,14 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 **进程管控**：由 **supervisord**（容器 PID 1）编排三个 longrun：
 - `dockery-api`（priority 10）：最先起，写 `jwt-private.pem` 与 `jwt-jwks.json`，监听 `:3001`；
 - `registry`（priority 20）：轮询等待 `jwt-jwks.json` 出现（200ms × 最多 150 次，~30s 超时）再 exec；这是替代 s6-overlay `notification-fd` 的简化版 ready 门闩；
-- `nginx`（priority 30）：上两者就绪后启动；:5000 对外。
+- `caddy`（priority 30）：在 :5000 提供 HTTP 入口，代理尚在启动的服务时返回 502。
 
 当初 ADR 评估过 s6-overlay，实际为减小镜像层与 Alpine 依赖面，切到了 supervisord + 文件轮询。
 
 ### 2.2 两条鉴权路径
 
-**docker CLI 路径**：`docker push/pull` → nginx → registry (401) → nginx → `/token` → dockery-api → Ed25519 签 JWT。普通 `/v2/*` 请求带 JWT 直达 registry；最终的 manifest PUT 经 dockery-api TagGuard，关闭策略时透明转发，开启时验证 push scope、锁定 repo/tag、HEAD 当前 digest 后再决定放行或返回 `409 DENIED`。
-**UI 路径**：浏览器 → nginx → `/api/registry/*` → dockery-api（查 session cookie → 查权限 → 生成短命 JWT 注入）→ registry → 响应回流。
+**docker CLI 路径**：`docker push/pull` → Caddy → registry (401) → Caddy → `/token` → dockery-api → Ed25519 签 JWT。普通 `/v2/*` 请求带 JWT 直达 registry；最终的 manifest PUT 经 dockery-api TagGuard，关闭策略时透明转发，开启时验证 push scope、锁定 repo/tag、HEAD 当前 digest 后再决定放行或返回 `409 DENIED`。
+**UI 路径**：浏览器 → Caddy → `/api/registry/*` → dockery-api（查 session cookie → 查权限 → 生成短命 JWT 注入）→ registry → 响应回流。
 
 两条路径**权限语义完全一致**，来自同一份 `users` + `repo_permissions` 表。
 
@@ -78,7 +78,7 @@ Dockery = **Docker Registry v3.1.0 + 现代 Web UI + 账户/权限系统** 的�
 dockery/
 ├── apps/
 │   ├── web-ui/              React 前端（现有 web-ui 迁入）
-│   └── api/                 Go / Kratos + kratoscarf 后端
+│   └── api/                 Go / Echo 后端
 ├── docker/
 │   ├── Dockerfile           一体化镜像（多阶段）
 │   ├── entrypoint.sh
@@ -96,60 +96,21 @@ dockery/
 └── .github/workflows/build-and-push.yml
 ```
 
-### 3.2 apps/api（Kratos 标准 Layout）
+### 3.2 apps/api（Echo HTTP 服务）
 
 ```
 apps/api/
-├── api/dockery/v1/               Proto 契约，按业务拆分
-│   ├── auth.proto                /api/auth/{login,logout,me,refresh}
-│   ├── user.proto                /api/users/*
-│   ├── permission.proto          /api/permissions/*
-│   ├── registry.proto            /api/registry/*  (UI 代理)
-│   ├── token.proto               /token  (Docker CLI realm)
-│   └── admin.proto               /api/admin/* (GC、密钥轮换)
-├── cmd/dockery-api/
-│   ├── main.go
-│   ├── wire.go
-│   └── wire_gen.go
-├── configs/
-│   └── config.yaml               默认配置（env 覆盖）
+├── cmd/api/                      启动、Wire 装配、账号恢复命令
+├── configs/config.yaml           本地配置
 ├── internal/
-│   ├── conf/conf.proto           配置 schema
-│   ├── server/
-│   │   ├── http.go               Kratos HTTP + kratoscarf router 装配
-│   │   └── health.go             /healthz、/readyz
-│   ├── service/                  Proto 接口实现（薄 DTO 层）
-│   │   ├── auth.go
-│   │   ├── user.go
-│   │   ├── permission.go
-│   │   ├── registry.go
-│   │   ├── token.go              /token 端点（Basic Auth）
-│   │   └── admin.go
-│   ├── biz/                      业务逻辑（usecase）
-│   │   ├── user.go
-│   │   ├── permission.go         Scope 求交集 + glob 匹配
-│   │   ├── token.go              JWT 签发 / 校验
-│   │   ├── keystore.go           Ed25519 密钥生成与加载
-│   │   ├── registry_proxy.go     UI 代理上游 registry
-│   │   └── maintenance.go        GC 流程 / 密钥轮换
-│   ├── data/                     SQLite + 文件访问
-│   │   ├── data.go               ent client 初始化 + 自动建表
-│   │   ├── user.go               ent 查询封装成 biz repo 接口
-│   │   ├── permission.go
-│   │   ├── audit.go
-│   │   ├── keystore.go           jwt-*.pem 读写
-│   │   └── ent/                  ent 代码仓
-│   │       ├── schema/           Schema 定义（手写）
-│   │       │   ├── user.go
-│   │       │   ├── repopermission.go
-│   │       │   └── auditlog.go
-│   │       ├── generate.go       //go:generate entc generate ./schema
-│   │       └── (生成的 client.go / user.go / 等)
-│   └── pkg/
-│       └── scope/                Scope 字符串解析
-├── third_party/                  googleapis 等
-├── Makefile                      kratos / wire / ent / proto 快捷命令
-├── openapi.yaml                  由 proto 生成，给前端消费
+│   ├── conf/                     YAML 配置加载与类型
+│   ├── server/                   Echo 路由、HTTP 中间件与进程生命周期
+│   ├── httpapi/                  请求绑定、字段校验、API 响应
+│   ├── service/                  HTTP handler、Web 会话、TagGuard
+│   ├── biz/                      用户、授权、签名、缓存、GC 等用例
+│   ├── data/                     SQLite、ent 和仓储实现
+│   └── util/                     Scope 解析、Registry HTTP 客户端
+├── Makefile                      构建、测试、生成 ent 与 Wire
 ├── go.mod
 └── go.sum
 ```
@@ -159,10 +120,10 @@ apps/api/
 ```
 docker/rootfs/
 └── etc/
-    ├── nginx/http.d/default.conf     nginx 单入口 :5000 → SPA / /api / /token / /v2
+    ├── caddy/Caddyfile               Caddy 单入口 :5000 → SPA / /api / /token / /v2
     ├── docker/registry/config.yml    registry 配置（auth.token.jwks → /data/config/jwt-jwks.json）
     ├── dockery/config.yaml           dockery-api 容器内配置（:3001，路径指 /data）
-    └── supervisord.conf              三个 [program:*] 段：dockery-api / registry / nginx
+    └── supervisord.conf              三个 [program:*] 段：dockery-api / registry / caddy
 ```
 
 编译产物（`dockery-api`、`registry`）由 Dockerfile 直接 `COPY --from=...` 到 `/usr/local/bin/`，不走 rootfs。
@@ -177,19 +138,19 @@ docker/rootfs/
 |---|---|---|
 | 前端框架 | React 19 + TypeScript | 现有 web-ui 保留 |
 | 前端样式 | Tailwind CSS v4 + shadcn/ui | 现有 |
-| 前端状态 | 自研 Valtio ViewModel (`src/lib/viewmodel/`) | 现有，保留 |
-| 前端构建 | Vite (rolldown-vite) | 现有 |
+| 前端状态 | `bizify` ViewModel | 现有 |
+| 前端构建 | Vite 8（Rolldown） | 现有 |
 | 前端路由 | React Router v7 | 现有 |
-| 前后端类型同步 | `openapi.yaml` → `openapi-typescript` | Kratos 生成 → 前端消费 |
+| HTTP 接口类型 | Go DTO、TypeScript service 类型 | 集成测试和浏览器 E2E 验证 HTTP 契约 |
 | 后端语言 | Go 1.25+ | 单静态二进制 |
-| 后端框架 | Kratos v2 + kratoscarf | kratoscarf 提供 router / validation / response / session |
+| 后端框架 | Echo v5 | 路由和中间件由 Echo 提供，校验使用 go-playground/validator |
 | 数据库 | SQLite (纯 Go) | `modernc.org/sqlite`，无 CGO，Alpine 静态编译友好 |
-| ORM | ent (entgo.io/ent) | Facebook 出品，Kratos 推荐；schema-as-code，图式查询 |
+| ORM | ent (entgo.io/ent) | schema-as-code，图式查询 |
 | 迁移 | ent 自带 `Schema.Create` + Atlas | 开发期自动建表；生产可生成 SQL 脚本审查后上 |
-| JWT | `golang-jwt/jwt/v5` + `crypto/ed25519` | Registry token 手签，不走 kratoscarf |
+| JWT | `golang-jwt/jwt/v5` + `crypto/ed25519` | 签发符合 Distribution 协议的 Registry token |
 | 密码散列 | `golang.org/x/crypto/bcrypt` | DefaultCost |
 | Registry | `distribution/distribution:3.1.0` | 从官方镜像 COPY 二进制进最终镜像 |
-| 反向代理 | nginx alpine | 统一入口 :5000 |
+| 反向代理 | Caddy | 统一入口 :5000 |
 | 进程管控 | supervisord | Alpine 原生包；轻量依赖编排 + autorestart（替代最初计划的 s6-overlay） |
 | 基础镜像 | alpine:3.20 | 最终运行时 |
 | CI/CD | GitHub Actions → GHCR | 现有 workflow 微调镜像名 |
@@ -294,12 +255,13 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 │   └── dockery.db                    SQLite 主库
 └── config/
     ├── jwt-private.pem               Ed25519 私钥 (0600)，单一 SoT
-    └── jwt-jwks.json                 由私钥派生的 JWKS（RFC 7517/8037），每次启动覆写
+    ├── jwt-jwks.json                 由私钥派生的 JWKS（RFC 7517/8037），每次启动覆写
+    └── registry-secret               Registry 上传签名密钥（0600）
 ```
 
 **私钥是单一真源**；公钥不单独落盘，JWKS 在 dockery-api 启动时从私钥派生并原子写入（tmp + rename），给 registry 消费（`auth.token.jwks`）。切换到 JWKS 的原因：distribution v3.1.0 的 `rootcertbundle` 只接受 CERTIFICATE PEM，会静默丢弃 PUBLIC KEY block；`jwks` 字段接受 RFC 7517 JSON Web Key Set。
 
-**registry-secret**：当前直接写在 `config.yml` 里作为 placeholder，尚未持久化到 `/data/config/`；M4 密钥轮换时一并落盘。
+容器入口在首次启动生成 Registry 上传签名密钥，并保存到 `/data/config/registry-secret`。后续启动复用文件中的值。显式设置的 `REGISTRY_HTTP_SECRET` 优先。
 
 **备份 = `/data` 目录整包**。没有 `/data/db/dockery.db` + `/data/config/jwt-private.pem`，老 token 验不过，用户登不上，等于从零重建。
 
@@ -311,7 +273,7 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 
 | 路径 | 方法 | 鉴权 | 用途 |
 |---|---|---|---|
-| `/healthz` | GET | 无 | nginx 健康检查 |
+| `/healthz` | GET | 无 | 容器健康检查 |
 | `/readyz` | GET | 无 | API 是否 ready |
 | `/token` | GET | Basic Auth | Docker CLI token realm |
 | `/api/auth/login` | POST | 无 | UI 登录 |
@@ -329,11 +291,13 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 | `/api/registry/{name}/blobs/{digest}` | GET | Session | UI 代理：config blob |
 | `/api/internal/registry-events` | POST | Bearer（共享密钥） | distribution 回调入口；见 §8.6 |
 | `/api/admin/gc` | POST | Session + admin | 触发垃圾回收 |
-| `/api/admin/rotate-signing-key` | POST | Session + admin | 密钥轮换（重启 registry） |
+| `/api/admin/rotate-signing-key` | POST | Session + admin | 当前返回 HTTP 501，轮换流程见 §8.5 |
 | `/api/admin/registry-policy` | GET/PATCH | Session + admin | 读取/动态修改 tag 防覆盖策略；PATCH 带 version 乐观锁 |
 | `/api/audit` | GET | Session + admin | 审计日志查询 |
 
-`/api/internal/*` 在 nginx 层 `return 404`；真实调用只从容器回环进来（distribution 和 dockery-api 同容器，走 `127.0.0.1:3001`）。
+`/api/internal/*` 在 Caddy 返回 404；真实调用只从容器回环进来（distribution 和 dockery-api 同容器，走 `127.0.0.1:3001`）。
+
+调用 Registry UI 代理时，将完整仓库名编码为一个 URL 路径段。例如，`/api/registry/team/app/manifests/tags` 读取 `team/app:tags` 的 manifest，而 `/api/registry/team%2Fapp%2Fmanifests/tags` 列出 `team/app/manifests` 的标签。
 
 ### 6.2 /token 端点（关键）
 
@@ -357,13 +321,12 @@ Authorization: Basic <base64(user:pass)>
 {"token":"<JWT>","access_token":"<JWT>","expires_in":300,"issued_at":"2026-04-18T10:00:00Z"}
 ```
 
-### 6.3 错误响应格式（kratoscarf 统一）
+### 6.3 API 错误响应格式
 
 ```json
 {
   "code": 40101,
-  "message": "invalid credentials",
-  "data": null
+  "message": "invalid credentials"
 }
 ```
 
@@ -372,7 +335,7 @@ Authorization: Basic <base64(user:pass)>
 - `40xxx` 客户端错误（400 族 + 具体业务码）
 - `50xxx` 服务端错误
 
-对应 Docker Registry 返回的标准错误（401 UNAUTHORIZED 等）由 `/v2/*` 原样透传，不套 kratoscarf 信封，保持 registry 协议兼容。
+字段校验失败时 `data` 带字段错误列表。Docker 客户端的 `/token` 和 `/v2/*` 使用 Distribution 协议规定的响应格式。
 
 ---
 
@@ -385,16 +348,15 @@ Authorization: Basic <base64(user:pass)>
 | 类别 | 介质 | 用途 | 签发者 | 验签 / 解析方 |
 |---|---|---|---|---|
 | **Registry Token** | Ed25519 JWT（私钥签） | docker CLI / UI 代理访问 /v2/ | `biz/token.go:IssueRegistryToken` | Registry 本身（读 `jwt-jwks.json`） |
-| **UI Session** | 不透明 session ID（HttpOnly cookie `dockery_session`） | Web UI 会话 | kratoscarf `auth/session` + `session.NewManager` | dockery-api 内存 Store 查表 |
+| **UI Session** | 不透明 session ID（HttpOnly cookie `dockery_session`） | Web UI 会话 | dockery-api | 进程内会话表 |
 
 分离的好处：UI session 永远出不了 dockery-api；Registry token 即使泄露也 5 分钟过期，且只带对应 scope。
 
-**Session Store 当前实现**：`session.NewMemoryStore` —— 进程内 map。含义：
-- 进程重启 = 所有在线用户被迫重新登录；
-- 单节点部署完全够用（Dockery 本就非 HA）；
-- 横向扩展 / 强制下线需求请在 M4 切 SQLite-backed store（设计 §14 已登记为 open question，v0.1 选了内存）。
+会话保存在进程内，登录时签发新的会话 ID，进程重启后用户需重新登录。受保护的请求从 SQLite 读取账号的当前状态和角色。账号禁用、删除或变更角色后，下一次请求按新状态鉴权。
 
-**Logout 限制**：`/api/auth/logout` 仅清空 session 值，不会调 Manager.DestroySession（kratoscarf 目前要求原始 ResponseWriter，biz 层拿不到）。Cookie 本身按 TTL 到期；下一次带老 cookie 的请求会命中一个空 session，被 `RequireSession` 拒绝。等价于"登出"，但不是"立即吊销"。若要严格吊销，M4 换 SQLite store 时一并补足。
+后台每分钟清理过期会话，API 关闭时停止清理任务。
+
+`/api/auth/logout` 删除当前会话并清除浏览器 Cookie。后续请求携带该会话的旧 Cookie 会收到 HTTP 401。
 
 ### 7.2 UI 代理层 JWT 注入流程
 
@@ -402,14 +364,14 @@ Authorization: Basic <base64(user:pass)>
 UI (带 session cookie)
   → GET /api/registry/catalog
 dockery-api:
-  1. kratoscarf session middleware 校验 cookie → 得到 user
+  1. RequireSession 校验 Cookie → 读取当前账号
   2. biz.registry_proxy.ProxyCatalog(user):
        scope := "registry:catalog:*"
        granted := permission.Match(user, scope)    // admin 直通
        token := biz.token.IssueRegistryToken(user, granted, 30*time.Second)
        resp := http.Get("http://127.0.0.1:5001/v2/_catalog", Bearer token)
        filter(resp, user)                           // 二次裁剪：只返回 user 可见的 repo
-  3. ctx.Success(filtered)
+  3. 返回带业务响应封装的仓库列表
 ```
 
 **二次裁剪**是安全兜底：即使某天 token 签错，API 层仍不会把用户没权的 repo 透给 UI。
@@ -472,8 +434,8 @@ Password: ****
 1. PUSH 触发 `PUT /v2/alice/app/blobs/uploads/...`；
 2. registry 401 + `scope="repository:alice/app:pull,push"`；
 3. Docker 调 `/token` 得到含该 scope 的 JWT；
-4. 带 Bearer JWT 重试；blob 上传仍由 nginx 直达 registry；
-5. push 最后的 `PUT /v2/{repo}/manifests/{tag}` 由 nginx 转到 TagGuard；
+4. 带 Bearer JWT 重试；blob 上传由 Caddy 直达 registry；
+5. push 最后的 `PUT /v2/{repo}/manifests/{tag}` 由 Caddy 转到 TagGuard；
 6. 策略关闭时透明转发；开启时本地复验 JWT push scope，并在 repo/tag 锁内 HEAD 当前 digest：不存在或 digest 相同则转发，不同则返回 `409 DENIED`；上游状态不可确认时返回 503（fail closed）。
 
 ### 8.2 UI 登录 + 浏览
@@ -532,7 +494,9 @@ Catalog 页 `GET /api/registry/overview` 从 `repo_meta` 表直接读，不再�
 
 **2. Refresh worker**
 
-`biz/RepoMetaUsecase` 里的单 goroutine 消费 `chan string`，去重 set 保证同 repo 同时刻只有一次刷新在进行。`RefreshOne`：拉 tags → 选代表 tag（`latest` 优先，否则 lexicographic 末位）→ `registryfetch.Client.Manifest` → 如果是 manifest list 则并发拉各子 manifest + config blob（取 `config.size + Σ layers.size` 和最大 `config.created`）→ upsert `repo_meta`。短退避重试（1s + 3s），彻底失败交给 reconciler 兜底。
+`biz/RepoMetaUsecase` 用单个 goroutine 处理按仓库去重的刷新任务。`RefreshOne` 拉取 tags，按 `latest`、最高 semver、字典序末位的优先级选代表 tag，再读 manifest 和 config blob。遇到 manifest list 时并发拉取子 manifest，汇总大小和创建时间。刷新把标签数与代表 tag 一起写入 `repo_meta`，标签为空时删除对应行。短退避重试（1s + 3s）后由 reconciler 兜底。
+
+通过 Web UI 删除 manifest 成功后，API 会把同一仓库加入刷新队列，最多等待 2 秒再返回。等待超时后刷新继续在后台进行。
 
 **3. Reconciler（兜底路径）**
 
@@ -553,17 +517,21 @@ dockery-api 自己对 `/v2/` 的所有调用都走 `internal/util/registryfetch.
 
 ### 9.1 多阶段 Dockerfile（实际）
 
-实际 Dockerfile（`docker/Dockerfile`）是四阶段：
+实际 Dockerfile（`docker/Dockerfile`）是五阶段：
 
 ```dockerfile
 # ============ Stage 1: build web-ui ============
-FROM node:24-alpine AS ui-builder
-WORKDIR /w
-RUN npm install -g pnpm@9
-COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml ./apps/web-ui/
-RUN cd apps/web-ui && pnpm install --frozen-lockfile
-COPY apps/web-ui ./apps/web-ui
-RUN cd apps/web-ui && pnpm run build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-builder
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
+WORKDIR /w/apps/web-ui
+COPY apps/web-ui/package.json apps/web-ui/pnpm-lock.yaml apps/web-ui/pnpm-workspace.yaml ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')" \
+    && pnpm install --frozen-lockfile
+COPY apps/web-ui/index.html apps/web-ui/tsconfig*.json apps/web-ui/vite.config.ts apps/web-ui/vitest.config.ts ./
+COPY apps/web-ui/public ./public
+COPY apps/web-ui/src ./src
+RUN pnpm run build
 
 # ============ Stage 2: build dockery-api ============
 FROM golang:1.25-alpine AS api-builder
@@ -576,22 +544,26 @@ RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /out/dockery-api ./cmd/api
 # ============ Stage 3: registry binary ============
 FROM distribution/distribution:3.1.0 AS registry-src
 
-# ============ Stage 4: runtime ============
+# ============ Stage 4: Caddy binary ============
+FROM caddy:2.11.9-alpine AS caddy-src
+
+# ============ Stage 5: runtime ============
 FROM alpine:3.20
-RUN apk add --no-cache nginx supervisor ca-certificates tzdata
+RUN apk add --no-cache supervisor ca-certificates tzdata
 COPY --from=registry-src /bin/registry /usr/local/bin/registry
 COPY --from=api-builder /out/dockery-api /usr/local/bin/dockery-api
-COPY --from=ui-builder /w/apps/web-ui/dist /usr/share/nginx/html
+COPY --from=caddy-src /usr/bin/caddy /usr/local/bin/caddy
+COPY --from=ui-builder /w/apps/web-ui/dist /srv/dockery
 COPY docker/rootfs/ /
 EXPOSE 5000
 VOLUME /data
-ENTRYPOINT ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+ENTRYPOINT ["/usr/local/bin/dockery-entrypoint", "/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD wget -qO- http://127.0.0.1:5000/healthz >/dev/null 2>&1 || exit 1
 ```
 
 说明：
-- 当前未使用 pnpm workspace，Stage 1 直接在 `apps/web-ui/` 里装依赖；
+- Stage 1 在 `apps/web-ui/` 安装依赖，和 CI 共用该目录的 pnpm 版本声明与安装配置。
 - Stage 2 入口是 `./cmd/api`（不是设计最初写的 `./cmd/dockery-api`）；
 - runtime 装 `supervisor` 而非 `s6-overlay`（详见 §9.2）。
 
@@ -601,7 +573,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 
 - `dockery-api`（priority 10）：`sh -c 'mkdir -p /data/db /data/config /data/registry && exec dockery-api -conf /etc/dockery'`。mkdir 是为 SQLite 打开 `/data/db/dockery.db` 留出目录（volume 首次挂载为空）。
 - `registry`（priority 20）：轮询等待 `/data/config/jwt-jwks.json` 文件出现（每 200ms 检查一次，上限 ~30s），再 `exec registry serve /etc/docker/registry/config.yml`。这是替代 s6-overlay `notification-fd` 的简化就绪门闩。
-- `nginx`（priority 30）：直接 `nginx -g "daemon off;"`；前两者没起时访问 /api 或 /v2 会短暂 502，这是可接受代价。
+- `caddy`（priority 30）执行 `caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`。API 或 Registry 尚未启动时，对应请求短暂返回 502。
 
 `autorestart=true` 对三者均开启；任一服务进程异常退出都会被 supervisord 拉起。如果需要"任一 critical 服务死掉就整体退容器"的语义，未来可用 `exitcodes` + `startretries=0` 实现。
 
@@ -617,12 +589,13 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
 |---|---|---|
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动创建的 admin 账号名（users 表为空时才生效） |
 | `DOCKERY_ADMIN_PASSWORD` | _（必填，否则启动 fatal）_ | 首次启动的 admin 密码；也可写在 `config.yaml` 里但不建议 |
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution registry 读；docker CLI 拿到 401 后回源 `/token` 用的 URL |
+| `DOCKERY_PUBLIC_URL` | `http://localhost:5001` | Docker 客户端实际访问的 Dockery 地址，容器入口自动追加 `/token` |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。显式设置时优先，Distribution 和 TagGuard 共用该 token 地址。 |
 | `REGISTRY_STORAGE_*` | 透传 | 用户想切 S3 等后端时覆盖 |
 
 **config.yaml（`dockery` 段）**：token TTL、issuer、audience、session TTL/cookie、keystore 路径都从 yaml 读，不走 env。M4 可加 env 覆盖层。
 
-**设计中列过但尚未实现**：`DOCKERY_SESSION_SECRET`（当前 session 用不透明 ID + 内存 Store，无需 HMAC secret）、`DOCKERY_PUBLIC_URL`（realm URL 直接走 `REGISTRY_AUTH_TOKEN_REALM`）、`DOCKERY_TOKEN_TTL`、`DOCKERY_LOG_LEVEL`。
+**设计中列过但尚未实现**：`DOCKERY_SESSION_SECRET`（当前 session 用不透明 ID + 内存 Store，无需 HMAC secret）、`DOCKERY_TOKEN_TTL`、`DOCKERY_LOG_LEVEL`。
 
 ### 10.2 挂载卷
 
@@ -637,7 +610,7 @@ ports:
 
 ## 11. 实施里程碑
 
-以下把"用户创建项目框架" 与 "Claude 协助填充" 分开标注。状态标识：
+本节保留原型阶段记录。当前使用 Echo v5，启动与接口以第 3、6、7 节及集成测试为准。状态标识：
 ✅ 完成　⏳ 进行中　⬜ 未开始　⏭️ 跳过（有替代）
 
 ### 进度速查（截至 2026-04-19）
@@ -647,14 +620,14 @@ ports:
 - **M1.4** ✅ 容器化 —— 四阶段 Dockerfile + nginx + **supervisord** + `docker-compose.yaml`（本地 build）。**未建** `docker-compose.dev.yaml` / `docker-compose.ghcr.yml`
 - **M2.1** ✅ ent schema (User/RepoPermission/AuditLog) + SQLite + auto-migrate
 - **M2.2** ✅ 密钥 (Ed25519) + JWKS 派生写盘 + Token 签发 (JWT/EdDSA) + Scope 匹配 —— 全层单测覆盖
-- **M2.3** ✅ EnsureAdmin + bcrypt + CLI (`user list/create/passwd/grant/revoke/delete`) + `/token` 真实签发 + `/api/auth/login` 真实验证
+- **M2.3** ✅ EnsureAdmin + bcrypt + 本地用户管理 CLI + `/token` 真实签发 + `/api/auth/login` 真实验证
 - **M2.4** ✅ Registry 切 token auth（`auth.token.jwks` → `/data/config/jwt-jwks.json`；`REGISTRY_AUTH_TOKEN_REALM` 由 env 覆盖）。distribution v3.1.0 不接受 PUBLIC KEY PEM 的 `rootcertbundle`，故改用 JWKS
 - **M3**   ⏳ UI 接入与权限化 —— **部分完成**
   - ✅ kratoscarf `auth/session`（内存 Store）、`RequireSession` / `RequireAdmin`
   - ✅ Auth Login/Me/Logout；User List/Create/Get/Update/Delete/SetPassword
   - ✅ UI：Login 页 + AuthGuard（含 adminOnly）+ Header UserMenu + Admin/Users 页（创建/禁用/删除）
   - ✅ UI `registry.service.ts` 改走 `/api/registry/*`
-  - ⬜ **PermissionService handler 全部 `errNotImplemented()`**（biz 层就绪）—— admin 无法在 UI/HTTP 管理 repo 授权（仅 CLI）
+  - ⬜ 当时尚未接入仓库授权的 HTTP 接口和 UI，使用本地 CLI 管理。
   - ⬜ UI 用户管理页缺 role 编辑 / 改密 / 自助改密 / 权限列表
   - ⬜ UI 按角色隐藏 / 禁用删除按钮
 - **M4**   ⬜ 打磨与发布 —— 全部 TODO
@@ -723,7 +696,7 @@ ports:
 
 #### M2.3 用户初始化
 9. **[我]** `biz/user.go`：`EnsureAdmin()` —— 启动时若 users 表空，从 `DOCKERY_ADMIN_USERNAME`/`DOCKERY_ADMIN_PASSWORD`（env 优先于 yaml）创建首位 admin；未设密码则进程 fatal（不随机生成，避免日志泄漏）。
-10. **[我]** `cmd/api` 子命令：`dockery-api user list/create/passwd/grant/revoke/delete`，M3 UI 未好前的管理口。
+10. **[我]** `cmd/api` 在 Web UI 上线前提供本地用户管理命令。现在保留 `user list` 和 `user passwd` 作为应急入口。
 
 #### M2.4 接入 Registry
 11. **[我]** `service/token.go`：`GET /token` handler —— 解 Basic Auth、查 ent、求交集、签 JWT、写审计（审计写入是 M4 待办）。这个 handler 不套 kratoscarf 的 response wrapper（要返回 Docker 规定的 JSON 结构）。
@@ -742,7 +715,7 @@ ports:
 **验收**：
 - `docker login :5001` 用 env 注入的 admin 通过；
 - admin 能 push 任意 repo；
-- `dockery-api user create alice`、`dockery-api user grant alice 'alice/*' pull,push` 后，alice 能 push `alice/foo`、不能 push `bob/bar`；
+- 从用户管理页创建 `write` 用户 `alice` 并添加仓库规则 `alice/*`。随后验证 alice 可以推送 `alice/foo`，且对 `bob/bar` 的推送请求被拒绝。
 - 未授权返 401；权限改动立即生效（无需重启，下一次 /token 签发即反映）；
 - `readyz` 在密钥/DB 未就绪前返 503，就绪后返 200。
 
@@ -801,7 +774,7 @@ ports:
 4. **Ed25519** vs RS256 / ES256 —— Ed25519：签名短、性能好、v3.1.0 已修正 JWK thumbprint。
 5. **ent** vs sqlc / gorm —— ent：Kratos 社区默认，schema-as-code，edges 表达关系图直观，生成的 client 类型安全；开发期 `Schema.Create` 自动建表省掉迁移工具链。
 6. **Kratos proto 拆 6 个文件** vs 一个大 proto —— 跳过 proto，直接 kratoscarf 声明路由（M1.3 ⏭️）。
-7. **"/token" 与 "/api/\*" 同进程不同路由组** —— 统一在 dockery-api，nginx 按前缀反代；避免双进程。
+7. **"/token" 与 "/api/\*" 同进程不同路由组** —— 统一在 dockery-api，由 Caddy 按路径反代；避免双进程。
 8. **UI 不直连 /v2/** —— 一律经 `/api/registry/*` 代理；即使 token 签错也有二次裁剪兜底。
 9. **supervisord** vs s6-overlay（实施时换过）—— supervisord 是 Alpine 原生包，减少镜像层；`notification-fd` 语义用"轮询 JWKS 文件是否就绪"200ms × 150 次替代，简化且够用。
 10. **Registry 验签用 `jwks`** 而非 `rootcertbundle`（实施时换过）—— distribution v3.1.0 的 `rootcertbundle` 只识别 CERTIFICATE PEM，会静默丢弃 PUBLIC KEY block；改用 RFC 7517 JWK Set，dockery-api 每次启动从私钥派生并原子覆写 `jwt-jwks.json`。
@@ -811,7 +784,7 @@ ports:
 
 ## 14. 开放问题
 
-- [ ] **TLS**：首版通过 nginx 反代，证书挂载路径约定？letsencrypt 自动化是否 M4 就做？
+- [ ] **TLS** 是否在镜像内集成证书管理？当前部署通过外部反向代理终止 TLS。
 - [ ] **多架构 build**：GHCR workflow 已支持 `linux/amd64,linux/arm64`，Go `CGO_ENABLED=0` + `modernc.org/sqlite` 能覆盖，待验证 arm64 编译通过。
 - [ ] **密钥备份提示**：UI 是否在 admin 首登时强制提示"请备份 `/data/config/jwt-private.pem`"？
 - [x] **session 存储**：v0.1 选定**内存 Store**（单节点够用，进程重启全体重登）。M4 如需强制下线或 HA，再切 SQLite-backed store。

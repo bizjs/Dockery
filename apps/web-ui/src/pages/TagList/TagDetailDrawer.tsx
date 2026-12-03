@@ -3,10 +3,12 @@
  * Drawer to display detailed information about a Docker image tag
  */
 
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { useTranslation } from 'react-i18next';
+import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { LocalizedSheetContent } from '@/components/common/LocalizedDialogContent';
 import { Button } from '@/components/ui/button';
 import { formatBinarySize } from '@/utils';
-import { Copy, Check, X } from 'lucide-react';
+import { Copy, Check } from 'lucide-react';
 import { useState } from 'react';
 import { copyText } from '@bizjs/biz-utils';
 import { toast } from 'sonner';
@@ -21,22 +23,22 @@ interface TagDetailDrawerProps {
 }
 
 export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetailDrawerProps) {
+  const { t, i18n } = useTranslation();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   if (!tagInfo) {
     return null;
   }
 
-  const copyToClipboard = async (text: string, fieldName: string) => {
-    // biz-utils handles the HTTP-localhost fallback — plain
-    // navigator.clipboard is blocked outside secure contexts.
+  const copyToClipboard = async (text: string, field: string, fieldName: string) => {
+    // biz-utils falls back to the legacy copy command outside secure contexts.
     try {
       await copyText(text);
-      setCopiedField(fieldName);
-      toast.success(`${fieldName} copied to clipboard!`);
+      setCopiedField(field);
+      toast.success(i18n.t('common.copied', { value: fieldName }));
       setTimeout(() => setCopiedField(null), 2000);
     } catch {
-      toast.error(`Failed to copy ${fieldName}`);
+      toast.error(i18n.t('common.copyFailed'));
     }
   };
 
@@ -45,24 +47,23 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
 
   return (
     <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent className="w-full sm:max-w-4xl flex flex-col p-0">
-        <SheetHeader className="px-6 py-4 border-b sticky top-0 bg-background z-10 flex flex-row items-center justify-between">
-          <SheetTitle>
-            Tag Details: {imageName}:{tagInfo.tag}
+      <LocalizedSheetContent closeLabel={t('common.close')} className="w-full sm:max-w-4xl flex flex-col p-0">
+        <SheetHeader className="px-6 pr-14 py-4 border-b sticky top-0 bg-background z-10">
+          <SheetTitle className="break-all">
+            {t('tagDetails.title', { reference: `${imageName}:${tagInfo.tag}` })}
           </SheetTitle>
-          <Button variant="ghost" size="icon" onClick={onClose} className="h-6 w-6 rounded-full">
-            <X className="h-4 w-4" />
-          </Button>
+          <SheetDescription className="sr-only">{t('tagDetails.description')}</SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
           {/* Pull Command */}
           <div className="space-y-2">
-            <label className="text-sm font-medium text-muted-foreground">Pull Command</label>
+            <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.pullCommand')}</label>
             <div className="flex items-center gap-2">
               <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono break-all">{pullCommand}</code>
-              <Button variant="ghost" size="sm" onClick={() => copyToClipboard(pullCommand, 'Pull Command')}>
-                {copiedField === 'Pull Command' ? (
+              <Button variant="ghost" size="sm" aria-label={t('common.copyValue', { value: t('tagDetails.pullCommand') })}
+                onClick={() => copyToClipboard(pullCommand, 'pullCommand', i18n.t('tagDetails.pullCommand'))}>
+                {copiedField === 'pullCommand' ? (
                   <Check className="h-4 w-4 text-green-500" />
                 ) : (
                   <Copy className="h-4 w-4" />
@@ -75,7 +76,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
           {isMultiArch && tagInfo.platforms && (
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">
-                Platforms ({tagInfo.platforms.length})
+                {t('tagDetails.platforms', { count: tagInfo.platforms.length })}
               </label>
               <div className="border rounded-md divide-y">
                 {tagInfo.platforms.map((p) => (
@@ -96,9 +97,16 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
                           variant="ghost"
                           size="sm"
                           className="h-6 w-6 p-0"
-                          onClick={() => copyToClipboard(p.digest, `${formatPlatform(p)} digest`)}
+                          aria-label={t('common.copyValue', {
+                            value: t('tagDetails.platformDigest', { platform: formatPlatform(p) }),
+                          })}
+                          onClick={() => copyToClipboard(
+                            p.digest,
+                            `platform:${p.digest}`,
+                            i18n.t('tagDetails.platformDigest', { platform: formatPlatform(p) }),
+                          )}
                         >
-                          {copiedField === `${formatPlatform(p)} digest` ? (
+                          {copiedField === `platform:${p.digest}` ? (
                             <Check className="h-3 w-3 text-green-500" />
                           ) : (
                             <Copy className="h-3 w-3" />
@@ -117,9 +125,9 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Created Date */}
             {tagInfo.created && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">Created</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('common.created')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm">
-                  {new Date(tagInfo.created).toLocaleString()}
+                  {new Date(tagInfo.created).toLocaleString(i18n.resolvedLanguage)}
                 </div>
               </div>
             )}
@@ -127,7 +135,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* OS */}
             {tagInfo.os && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">OS</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.os')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm">{tagInfo.os}</div>
               </div>
             )}
@@ -135,7 +143,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Architecture */}
             {tagInfo.architecture && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">Architecture</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('common.architecture')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm">{tagInfo.architecture}</div>
               </div>
             )}
@@ -143,7 +151,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Working Dir */}
             {tagInfo.workingDir && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">Working Dir</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.workingDir')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm font-mono">{tagInfo.workingDir}</div>
               </div>
             )}
@@ -151,7 +159,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Exposed Ports */}
             {tagInfo.exposedPorts && tagInfo.exposedPorts.length > 0 && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">Exposed Ports</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.ports')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm">{tagInfo.exposedPorts.join(', ')}</div>
               </div>
             )}
@@ -159,9 +167,9 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Layers — hidden for multi-arch: layers live on each child manifest */}
             {!isMultiArch && (
               <div className="space-y-2">
-                <label className="text-sm font-medium text-muted-foreground">Layers</label>
+                <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.layers')}</label>
                 <div className="px-3 py-2 bg-muted rounded-md text-sm">
-                  {tagInfo.layers} {tagInfo.layers === 1 ? 'layer' : 'layers'}
+                  {t('tagDetails.layerCount', { count: tagInfo.layers })}
                 </div>
               </div>
             )}
@@ -169,12 +177,12 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             {/* Size */}
             <div className={`space-y-2 ${isMultiArch ? 'md:col-span-3' : 'md:col-span-2'}`}>
               <label className="text-sm font-medium text-muted-foreground">
-                {isMultiArch ? 'Total size (all platforms)' : 'Size'}
+                {isMultiArch ? t('tagDetails.totalSize') : t('common.size')}
               </label>
               <div className="px-3 py-2 bg-muted rounded-md text-sm">
                 {formatBinarySize(tagInfo.size)}
                 <span className="text-muted-foreground ml-2">
-                  ({tagInfo.size.toLocaleString()} bytes)
+                  ({t('tagDetails.bytes', { count: tagInfo.size })})
                 </span>
               </div>
             </div>
@@ -186,8 +194,9 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
               <label className="text-sm font-medium text-muted-foreground">ID</label>
               <div className="flex items-center gap-2">
                 <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono break-all">{tagInfo.id}</code>
-                <Button variant="ghost" size="sm" onClick={() => copyToClipboard(tagInfo.id!, 'ID')}>
-                  {copiedField === 'ID' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                <Button variant="ghost" size="sm" aria-label={t('common.copyValue', { value: 'ID' })}
+                  onClick={() => copyToClipboard(tagInfo.id!, 'id', 'ID')}>
+                  {copiedField === 'id' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
             </div>
@@ -196,7 +205,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
           {/* Cmd */}
           {tagInfo.cmd && tagInfo.cmd.length > 0 && (
             <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Cmd</label>
+              <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.command')}</label>
               <div className="px-3 py-2 bg-muted rounded-md text-sm">{tagInfo.cmd.join(' ')}</div>
             </div>
           )}
@@ -204,7 +213,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
           {/* Env */}
           {tagInfo.env && tagInfo.env.length > 0 && (
             <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Env</label>
+              <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.environment')}</label>
               <div className="px-3 py-2 bg-muted rounded-md text-sm space-y-1">
                 {tagInfo.env.map((envVar, index) => (
                   <div key={index} className="font-mono text-xs">
@@ -218,7 +227,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
           {/* Labels */}
           {tagInfo.labels && Object.keys(tagInfo.labels).length > 0 && (
             <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">Labels</label>
+              <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.labels')}</label>
               <div className="px-3 py-2 bg-muted rounded-md text-sm space-y-1">
                 {Object.entries(tagInfo.labels).map(([key, value]) => (
                   <div key={key} className="font-mono text-xs">
@@ -231,14 +240,15 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
 
           {/* Digest */}
           <div className="space-y-2">
-            <label className="text-sm font-medium text-muted-foreground">Digest</label>
+            <label className="text-sm font-medium text-muted-foreground">{t('common.digest')}</label>
             <div className="flex items-center gap-2">
               <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono break-all">
-                {tagInfo.digest || 'N/A'}
+                {tagInfo.digest || t('tagDetails.noDigest')}
               </code>
               {tagInfo.digest && (
-                <Button variant="ghost" size="sm" onClick={() => copyToClipboard(tagInfo.digest, 'Digest')}>
-                  {copiedField === 'Digest' ? (
+                <Button variant="ghost" size="sm" aria-label={t('common.copyValue', { value: t('common.digest') })}
+                  onClick={() => copyToClipboard(tagInfo.digest, 'digest', i18n.t('common.digest'))}>
+                  {copiedField === 'digest' ? (
                     <Check className="h-4 w-4 text-green-500" />
                   ) : (
                     <Copy className="h-4 w-4" />
@@ -251,24 +261,25 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
           {/* History */}
           {tagInfo.history && tagInfo.history.length > 0 && (
             <div className="space-y-2">
-              <label className="text-sm font-medium text-muted-foreground">History</label>
+              <label className="text-sm font-medium text-muted-foreground">{t('tagDetails.history')}</label>
               <div className="space-y-3">
                 {tagInfo.history.map((item, index) => (
                   <div key={index} className="border rounded-md p-3 bg-muted/50 space-y-2">
                     {item.created && (
                       <div className="text-xs">
-                        <span className="font-medium">Created:</span> {new Date(item.created).toLocaleString()}
+                        <span className="font-medium">{t('common.created')}</span>{' '}
+                        {new Date(item.created).toLocaleString(i18n.resolvedLanguage)}
                       </div>
                     )}
                     {item.created_by && (
                       <div className="text-xs">
-                        <span className="font-medium">Created By:</span>{' '}
+                        <span className="font-medium">{t('tagDetails.buildCommand')}</span>{' '}
                         <code className="text-xs break-all">{item.created_by}</code>
                       </div>
                     )}
                     {item.size !== undefined && item.size > 0 && (
                       <div className="text-xs">
-                        <span className="font-medium">Size:</span> {formatBinarySize(item.size)}
+                        <span className="font-medium">{t('common.size')}</span> {formatBinarySize(item.size)}
                       </div>
                     )}
                     {item.id && (
@@ -278,7 +289,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
                     )}
                     {item.comment && (
                       <div className="text-xs">
-                        <span className="font-medium">Comment:</span> {item.comment}
+                        <span className="font-medium">{t('tagDetails.comment')}</span> {item.comment}
                       </div>
                     )}
                   </div>
@@ -287,14 +298,7 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             </div>
           )}
         </div>
-
-        {/* Actions */}
-        {/* <div className=" px-6 flex gap-3 sticky bottom-0 bg-background py-4 border-t">
-          <Button variant="outline" onClick={onClose}>
-            Close
-          </Button>
-        </div> */}
-      </SheetContent>
+      </LocalizedSheetContent>
     </Sheet>
   );
 }

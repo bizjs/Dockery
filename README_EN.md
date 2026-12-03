@@ -1,6 +1,6 @@
 # Dockery
 
-Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/permissions + single image**. One container runs the registry, API, and Web UI behind one nginx port. For small teams and individuals who don't want Harbor.
+Self-hosted Docker Registry — **Distribution v3.1.0 + React UI + accounts/permissions + single image**. One container runs the registry, API, and Web UI behind a single Caddy port. For small teams and individuals who don't want Harbor.
 
 [中文](./README.md) · [Deployment guide (CN)](./docs/deployment.md) · [Design doc (CN)](./docs/dockery-design.md) · [Changelog](./CHANGELOG.md)
 
@@ -43,7 +43,7 @@ make dev DOCKERY_ADMIN_PASSWORD='change-me'   # build the image locally and star
 open http://localhost:5001      # log in as admin / change-me
 ```
 
-`DOCKERY_ADMIN_PASSWORD` only takes effect on first boot against an empty `/data`. Add your own reverse proxy for TLS (M4 will bundle it).
+`DOCKERY_ADMIN_PASSWORD` takes effect when the API creates the initial admin. Terminate production TLS at a reverse proxy. [TLS setup (CN)](./docs/deployment.md#51-tls-终端)
 
 ### Push an image
 
@@ -55,7 +55,7 @@ docker push localhost:5001/demo/hello:1
 
 ## Run in production
 
-Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery) — instead of building from source. Pin a concrete version tag; rolling `:latest` can surprise you. Put TLS in front (nginx / Caddy / Traefik); until then, docker clients need `localhost:5001` (or your host) in `insecure-registries`.
+Deploy the prebuilt image and pin a tested tag or digest. The built-in Caddy serves HTTP. The examples bind its port to the host's loopback address so a reverse proxy on the same host can terminate TLS. [Image repository](https://github.com/bizjs/Dockery/pkgs/container/dockery) · [TLS setup (CN)](./docs/deployment.md#51-tls-终端)
 
 ### Option A — `docker run`
 
@@ -63,43 +63,37 @@ Pull the prebuilt image — [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/D
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 127.0.0.1:5001:5000 \
   -v /srv/dockery:/data \
-  -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
-  -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
-  ghcr.io/bizjs/dockery:0.1.0
+  -e DOCKERY_ADMIN_PASSWORD \
+  -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
+  'ghcr.io/bizjs/dockery:<version>'
 ```
+
+Export `DOCKERY_ADMIN_PASSWORD` before running the command. Use your hostname and an image tag that supports `DOCKERY_PUBLIC_URL`. [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
 
 `-v /srv/dockery:/data` bind-mounts a host directory — recommended in production for easy backup. A named volume (`-v dockery-data:/data`) is fine for a quick try. See [Storage](#storage--data-common).
 
 ### Option B — `docker compose`
 
-Use [`docker-compose.ghcr.yml`](./docker-compose.ghcr.yml) from this repo:
+Run `cp -n .env.example .env` next to `docker-compose.ghcr.yml`. Set the admin password and `DOCKERY_PUBLIC_URL`. Pin the image with `DOCKERY_IMAGE`. [Production environment template](./.env.example) · [Deployment guide (CN)](./docs/deployment.md#2-快速部署)
 
 ```bash
-export DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
-export REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token'
-export DOCKERY_IMAGE='ghcr.io/bizjs/dockery:0.1.0'   # pin a version
-
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-First boot seeds the admin account; subsequent boots ignore `DOCKERY_ADMIN_PASSWORD` (change it via the UI or `dockery-api user passwd`).
+The API uses the initial admin password only when the users table is empty. Dockery generates the registry upload signing secret on first boot and reuses `/data/config/registry-secret` across restarts and upgrades.
 
 ## User & permission management
 
 **Web UI (admin menu → Manage users)** — create users, edit role, reset password, enable/disable, delete, and manage per-user repo patterns in a drawer for `write` / `view` accounts. Users with the `view` role don't see the tag-delete button. Everyone can self-service password change via the avatar menu.
 
-**CLI fallback** (no HTTP server required):
+**Account recovery.** If you cannot sign in to the Web UI, use the CLI to find the administrator account and reset its password. These commands access the database directly and work without the HTTP server. The example uses `admin` as the username.
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42       # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
 Deleting or demoting the last admin is refused.
@@ -112,26 +106,26 @@ Admins can switch **Settings → Registry → Tag overwrite protection** at runt
 
 ### Environment
 
-Grouped by tier: **required** to boot, **common** to set in production, and **other** advanced passthroughs.
-
-**Required**
+**Required by the production Compose file**
 
 | Variable | Notes |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | First-boot admin password. Required while `/data` is empty; ignored after the first admin exists. Unset + empty DB → api fatals intentionally (no random password generated, avoids leaking via logs). |
+| `DOCKERY_ADMIN_PASSWORD` | Initial admin password. The API uses it when the users table is empty. |
+| `DOCKERY_PUBLIC_URL` | Public HTTPS base URL that Docker clients can reach. Dockery appends `/token`. |
 
-**Common** (production)
+**Other production settings**
 
 | Variable | Default | Notes |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | URL distribution advertises to the docker CLI in `WWW-Authenticate`. **Must be reachable from the CLI** — e.g. `https://registry.example.com/token`. Wrong value → `docker push` 401s. |
+| `REGISTRY_AUTH_TOKEN_REALM` | Derived from `DOCKERY_PUBLIC_URL` | Legacy override for a full token URL, such as `https://registry.example.com/token`. Takes precedence when passed explicitly to the container in a custom deployment. |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | First-boot admin username. Only used when the users table is empty. |
-| `DOCKERY_IMAGE` *(compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a concrete tag, e.g. `ghcr.io/bizjs/dockery:0.1.0`. |
+| `DOCKERY_IMAGE` *(Compose only)* | `ghcr.io/bizjs/dockery:latest` | Pin a tested tag or digest. |
 
 **Other** (advanced)
 
 | Variable | Notes |
 |---|---|
+| `REGISTRY_HTTP_SECRET` | Optional upload signing secret override. When passed to the container in a custom deployment, it takes precedence over the persisted secret. |
 | `REGISTRY_STORAGE_*` | Forwarded verbatim to distribution. Switch blob backend to S3 / OSS / Azure, etc. See [distribution configuration](https://distribution.github.io/distribution/about/configuration/). |
 | Any other `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` is consumed by distribution (log level, HTTP headers, etc.). |
 | `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP endpoint for telemetry, e.g. `http://jaeger:4318`. **Unset by default → telemetry disabled.** distribution v3 otherwise tries to POST traces to `localhost:4318` and floods the log with `connection refused`; the Dockerfile pins `OTEL_SDK_DISABLED=true` to silence that, and the registry wrapper flips it back on + exports `OTEL_EXPORTER_OTLP_ENDPOINT` only when this var is set. |
@@ -162,7 +156,8 @@ Layout inside `/data`:
 ├── db/dockery.db      SQLite (users / repo_permissions / audit_log)
 └── config/
     ├── jwt-private.pem  Ed25519 private key (0600) — single source of truth
-    └── jwt-jwks.json    JWKS derived from the private key on every boot
+    ├── jwt-jwks.json    JWKS derived from the private key on every boot
+    └── registry-secret  Registry upload signing secret (0600)
 ```
 
 **Back up `/data` as a whole.** Lose `jwt-private.pem` → all issued tokens are void; lose `dockery.db` → user table reset.
@@ -174,7 +169,7 @@ Layout inside `/data`:
 ```
            external :5001 (host → :5000 container)
                        │
-                   [ nginx ]
+                   [ Caddy ]
     ┌────────────┬────────┬────────────┐
     │            │        │            │
    / static   /token   /api/*       /v2/*
@@ -193,7 +188,7 @@ Three in-container processes managed by supervisord. Full design in [`docs/docke
 ## Local development
 
 ```bash
-# Full backend stack (api + registry + nginx on :5001, built from source)
+# Full stack (API + Registry + Caddy on host port :5001, built from source)
 make dev DOCKERY_ADMIN_PASSWORD='change-me'
 
 # Frontend with hot reload (:5173; /api /token /v2 all proxy to :5001)

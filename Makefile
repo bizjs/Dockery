@@ -2,7 +2,7 @@
 #
 # `make dev` builds the all-in-one image from your working tree and runs
 # the full stack (Web UI + dockery-api + distribution registry behind
-# nginx) via docker-compose.dev.yaml. Build-and-run: re-run `make dev`
+# Caddy) via docker-compose.dev.yaml. Build-and-run: re-run `make dev`
 # after code changes to rebuild.
 
 COMPOSE_DEV := docker compose -f docker-compose.dev.yaml
@@ -36,6 +36,17 @@ dev-down:
 # stop the dev stack AND wipe its data volume (fresh first boot)
 dev-reset:
 	$(COMPOSE_DEV) down -v
+
+.PHONY: test-integration
+# test the real API binary with temporary SQLite and a fixture Registry
+test-integration:
+	cd tests && go test ./integration -count=1 -v
+
+.PHONY: test-e2e
+# build and test a standalone Dockery image with Docker CLI and Chromium
+test-e2e:
+	docker build -f docker/Dockerfile --build-arg APP_VERSION=e2e -t dockery:test-e2e .
+	cd tests && DOCKERY_E2E_IMAGE=dockery:test-e2e go test ./e2e -count=1 -v -timeout=10m
 
 # show help
 help:

@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"api/internal/data/ent/schema"
 	"api/internal/util/registryfetch"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"golang.org/x/mod/semver"
 )
 
@@ -122,12 +122,12 @@ var ErrRepoMetaNotFound = errors.New("repo_meta: not found")
 type RepoMetaUsecase struct {
 	repo     RepoMetaRepo
 	registry *registryfetch.Client
-	logger   *log.Helper
+	logger   *slog.Logger
 
 	// Refresh worker plumbing.
 	signal  chan struct{}
 	mu      sync.Mutex
-	pending map[string]struct{}
+	pending map[string]chan struct{}
 	// workerCancel stops the background worker; bound to the usecase's
 	// root context so shutdown drains it cleanly.
 	workerCancel context.CancelFunc
@@ -140,15 +140,15 @@ type RepoMetaUsecase struct {
 func NewRepoMetaUsecase(
 	repo RepoMetaRepo,
 	registry *registryfetch.Client,
-	logger log.Logger,
+	logger *slog.Logger,
 ) *RepoMetaUsecase {
 	ctx, cancel := context.WithCancel(context.Background())
 	u := &RepoMetaUsecase{
 		repo:         repo,
 		registry:     registry,
-		logger:       log.NewHelper(log.With(logger, "module", "biz/repo_meta")),
+		logger:       logger.With("module", "biz/repo_meta"),
 		signal:       make(chan struct{}, 1),
-		pending:      make(map[string]struct{}),
+		pending:      make(map[string]chan struct{}),
 		workerCancel: cancel,
 	}
 	go u.refreshWorker(ctx)
@@ -217,7 +217,7 @@ func (u *RepoMetaUsecase) DeleteRepo(ctx context.Context, repo string) error {
 func (u *RepoMetaUsecase) IncrementPull(ctx context.Context, repo string) {
 	n, err := u.repo.IncrementPull(ctx, repo, time.Now())
 	if err != nil {
-		u.logger.Debugf("increment pull %s: %v", repo, err)
+		u.logger.Debug("increment pull failed", "repo", repo, "error", err)
 		return
 	}
 	if n == 0 {
@@ -231,17 +231,34 @@ func (u *RepoMetaUsecase) IncrementPull(ctx context.Context, repo string) {
 // from upstream. Deduplicates: if a refresh for the same repo is
 // already pending, this is a no-op. Safe to call from any goroutine.
 func (u *RepoMetaUsecase) EnqueueRefresh(repo string) {
-	if repo == "" {
+	u.enqueueRefresh(repo)
+}
+
+// RefreshAndWait waits for a queued refresh to finish or for ctx to expire.
+// The refresh itself runs with the worker's context.
+func (u *RepoMetaUsecase) RefreshAndWait(ctx context.Context, repo string) {
+	done := u.enqueueRefresh(repo)
+	if done == nil {
 		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+func (u *RepoMetaUsecase) enqueueRefresh(repo string) <-chan struct{} {
+	if repo == "" {
+		return nil
 	}
 	u.mu.Lock()
-	_, already := u.pending[repo]
-	u.pending[repo] = struct{}{}
-	u.mu.Unlock()
-	if already {
-		// Already on the worker's todo list; no need to re-poke.
-		return
+	if done := u.pending[repo]; done != nil {
+		u.mu.Unlock()
+		return done
 	}
+	done := make(chan struct{})
+	u.pending[repo] = done
+	u.mu.Unlock()
 	// Non-blocking poke: signal has capacity 1 so a coalesced burst of
 	// wake-ups collapses into a single iteration of the worker, which
 	// drains everything currently in `pending`.
@@ -249,6 +266,7 @@ func (u *RepoMetaUsecase) EnqueueRefresh(repo string) {
 	case u.signal <- struct{}{}:
 	default:
 	}
+	return done
 }
 
 func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
@@ -269,8 +287,10 @@ func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
 			}
 			u.mu.Lock()
 			var repo string
-			for r := range u.pending {
+			var done chan struct{}
+			for r, refreshDone := range u.pending {
 				repo = r
+				done = refreshDone
 				break
 			}
 			if repo == "" {
@@ -281,8 +301,9 @@ func (u *RepoMetaUsecase) refreshWorker(ctx context.Context) {
 			u.mu.Unlock()
 
 			if err := u.RefreshOne(ctx, repo); err != nil {
-				u.logger.Warnf("refresh %s: %v", repo, err)
+				u.logger.Warn("refresh failed", "repo", repo, "error", err)
 			}
+			close(done)
 		}
 	}
 }
@@ -324,7 +345,7 @@ func (u *RepoMetaUsecase) RefreshOne(ctx context.Context, repo string) error {
 // refreshOnce is the single-attempt body of RefreshOne. Split out so
 // the retry loop stays readable.
 func (u *RepoMetaUsecase) refreshOnce(ctx context.Context, repo string) error {
-	tags, err := u.fetchTags(ctx, repo)
+	tags, err := u.registry.Tags(ctx, repo)
 	if err != nil {
 		return err
 	}
@@ -332,10 +353,7 @@ func (u *RepoMetaUsecase) refreshOnce(ctx context.Context, repo string) error {
 		// Repo exists in catalog but has no tags (all deleted);
 		// distribution's catalog will drop it eventually. Don't
 		// keep a stale row around.
-		if delErr := u.repo.Delete(ctx, repo); delErr != nil {
-			u.logger.Debugf("delete empty repo %s: %v", repo, delErr)
-		}
-		return nil
+		return u.repo.Delete(ctx, repo)
 	}
 	latestTag := pickRepresentativeTag(tags)
 	meta, err := u.fetchRepoMeta(ctx, repo, latestTag)
@@ -347,6 +365,88 @@ func (u *RepoMetaUsecase) refreshOnce(ctx context.Context, repo string) error {
 	meta.TagCount = len(tags)
 	meta.RefreshedAt = time.Now().Unix()
 	return u.repo.Upsert(ctx, meta)
+}
+
+// fetchRepoMeta returns the RepoMeta populated from a single tag's
+// manifest (plus its config blob, or child manifests for multi-arch).
+// Caller fills in Repo/LatestTag/TagCount/RefreshedAt afterwards.
+func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (*RepoMeta, error) {
+	manifest, err := u.registry.Manifest(ctx, repo, tag)
+	if err != nil {
+		return nil, err
+	}
+	out := &RepoMeta{}
+
+	if manifest.IsList() {
+		// Children are fetched in parallel — concurrent round-trips
+		// against the loopback registry are cheap and give a linear
+		// speed-up on 3+ platform images. Results are written into
+		// per-index slots so the order matches `manifest.Manifests`
+		// without a shared mutex.
+		entries := manifest.Manifests
+		platforms := make([]schema.PlatformInfo, len(entries))
+		metas := make([]registryfetch.ChildMeta, len(entries))
+
+		var wg sync.WaitGroup
+		for i := range entries {
+			entry := entries[i]
+			platforms[i] = schema.PlatformInfo{
+				Os:           entry.Platform.Os,
+				Architecture: entry.Platform.Architecture,
+				Variant:      entry.Platform.Variant,
+			}
+			if entry.Digest == "" {
+				continue
+			}
+			wg.Add(1)
+			go func(idx int, digest string) {
+				defer wg.Done()
+				metas[idx] = u.registry.ChildMeta(ctx, repo, digest)
+			}(i, entry.Digest)
+		}
+		wg.Wait()
+
+		var total int64
+		var latestCreated string
+		for i, m := range metas {
+			total += m.Size
+			// Skip attestation manifests (unknown/unknown) from the
+			// `created` max — their config timestamp is the generator's
+			// time, not a real image build.
+			if entries[i].Platform.Os == "unknown" {
+				continue
+			}
+			if m.Created != "" && m.Created > latestCreated {
+				latestCreated = m.Created
+			}
+		}
+		out.Size = total
+		out.Created = latestCreated
+		out.Platforms = platforms
+		return out, nil
+	}
+
+	// Single-arch: config.size + Σ layers[].size. Config blob has
+	// `created`.
+	if manifest.Config != nil {
+		out.Size += manifest.Config.Size
+	}
+	for _, l := range manifest.Layers {
+		out.Size += l.Size
+	}
+	if manifest.Config != nil && manifest.Config.Digest != "" {
+		cfg, err := u.registry.ConfigBlob(ctx, repo, manifest.Config.Digest)
+		if err == nil {
+			out.Created = cfg.Created
+			if cfg.Os != "" || cfg.Architecture != "" {
+				out.Platforms = []schema.PlatformInfo{{
+					Os:           cfg.Os,
+					Architecture: cfg.Architecture,
+				}}
+			}
+		}
+	}
+	return out, nil
 }
 
 // pickRepresentativeTag chooses which tag's manifest the cache row

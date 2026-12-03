@@ -1,36 +1,34 @@
 package service
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"net/http"
+	"sync"
+	"time"
 
 	"api/internal/biz"
+	"api/internal/conf"
+	"api/internal/httpapi"
 
-	"github.com/bizjs/kratoscarf/auth/session"
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
-// Keys mirrored from internal/server/middleware.go. Keeping them
-// duplicated (rather than exporting) scopes session-shape knowledge
-// to the two files that need it.
-const (
-	sessKeyUserID   = "user_id"
-	sessKeyUsername = "username"
-	sessKeyRole     = "role"
-)
+type sessionIdentityKey struct{}
 
-// AuthService handles Web UI session login/logout and "who am I".
-// Docker CLI token issuance lives in TokenService.
+// AuthService handles Web UI sessions. TokenService issues Docker tokens.
 type AuthService struct {
-	users *biz.UserUsecase
-	audit *biz.AuditUsecase
+	users    *biz.UserUsecase
+	audit    *biz.AuditUsecase
+	sessions *webSessions
 }
 
-func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase) *AuthService {
-	return &AuthService{users: users, audit: audit}
+func NewAuthService(users *biz.UserUsecase, audit *biz.AuditUsecase, config *conf.Dockery) (*AuthService, func()) {
+	sessions, stop := newWebSessions(config.Session)
+	return &AuthService{users: users, audit: audit, sessions: sessions}, stop
 }
-
-// --- DTOs ---
 
 type LoginRequest struct {
 	Username string `json:"username" validate:"required,min=1,max=64"`
@@ -49,114 +47,198 @@ type MeResponse struct {
 	Role     string `json:"role"`
 }
 
-// --- Handlers ---
-
-// Login verifies credentials and, on success, populates the
-// kratoscarf session. kratoscarf's session middleware will persist
-// the session to the store and emit the Set-Cookie header after the
-// handler returns because Set() marks the session as Modified.
-func (s *AuthService) Login(ctx *router.Context) error {
+// Login saves the authenticated session before the response commits its headers.
+func (s *AuthService) Login(c *echo.Context) error {
 	var req LoginRequest
-	if err := ctx.Bind(&req); err != nil {
+	if err := httpapi.BindBody(c, &req); err != nil {
 		return err
 	}
-	clientIP := ctx.ClientIP()
-	user, err := s.users.VerifyCredentials(ctx.Context(), req.Username, req.Password)
+	ctx := c.Request().Context()
+	clientIP := c.RealIP()
+	user, err := s.users.VerifyCredentials(ctx, req.Username, req.Password)
 	if err != nil {
-		s.audit.Write(ctx.Context(), biz.AuditEntry{
+		s.audit.Write(ctx, biz.AuditEntry{
 			Actor:    req.Username,
 			Action:   biz.ActionAuthLoginFailure,
 			ClientIP: clientIP,
 			Success:  false,
 		})
-		return response.NewBizError(http.StatusUnauthorized, 40101, "invalid credentials")
+		return httpapi.NewError(http.StatusUnauthorized, 40101, "invalid credentials")
 	}
 
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return response.ErrInternal.WithMessage("session middleware not attached")
-	}
-	sess.Set(sessKeyUserID, user.ID)
-	sess.Set(sessKeyUsername, user.Username)
-	sess.Set(sessKeyRole, user.Role)
-
-	s.audit.Write(ctx.Context(), biz.AuditEntry{
+	s.sessions.start(c.Response(), c.Request(), user.ID)
+	s.audit.Write(ctx, biz.AuditEntry{
 		Actor:    user.Username,
 		Action:   biz.ActionAuthLoginSuccess,
 		ClientIP: clientIP,
 		Success:  true,
 	})
-
-	return ctx.Success(LoginResponse{ID: user.ID, Username: user.Username, Role: user.Role})
+	return httpapi.Success(c, LoginResponse{ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
-// Logout clears the session values. The cookie itself lives on until
-// its TTL; a subsequent request with the cookie will load an empty
-// session and the RequireSession middleware will reject it as
-// unauthenticated. (Proper DestroySession via Manager requires the
-// raw ResponseWriter, which we don't expose to biz — M4 can switch
-// to a SQLite-backed Store with explicit revocation if needed.)
-func (s *AuthService) Logout(ctx *router.Context) error {
-	sess := session.FromContext(ctx.Context())
-	if sess != nil {
-		sess.Delete(sessKeyUserID)
-		sess.Delete(sessKeyUsername)
-		sess.Delete(sessKeyRole)
-	}
-	return ctx.Success(nil)
+func (s *AuthService) Logout(c *echo.Context) error {
+	s.sessions.end(c.Response(), c.Request())
+	return httpapi.Success(c, nil)
 }
 
-// Me returns the currently authenticated user's profile.
-// RequireSession middleware guarantees user_id is present when we
-// reach this handler.
-func (s *AuthService) Me(ctx *router.Context) error {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return response.ErrUnauthorized
-	}
-	idVal, _ := sess.Get(sessKeyUserID)
-	id, _ := idVal.(int)
-	name, _ := sess.Get(sessKeyUsername)
-	role, _ := sess.Get(sessKeyRole)
-	nameStr, _ := name.(string)
-	roleStr, _ := role.(string)
-	return ctx.Success(MeResponse{ID: id, Username: nameStr, Role: roleStr})
+func (s *AuthService) Me(c *echo.Context) error {
+	user := sessionIdentity(c.Request().Context())
+	return httpapi.Success(c, MeResponse{ID: user.ID, Username: user.Username, Role: user.Role})
 }
 
-// sessionUserID returns the authenticated user's id from the session,
-// or 0 if the session is empty. Handlers that must enforce
-// self-or-admin semantics call this to compare against the URL id.
-func sessionUserID(ctx *router.Context) int {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return 0
+// RequireSession resolves the current account once per request so changes to
+// its role or state apply on the next request with an existing session.
+func (s *AuthService) RequireSession(next echo.HandlerFunc) echo.HandlerFunc {
+	unauthorized := httpapi.ErrUnauthorized.WithMessage("authentication required")
+	return func(c *echo.Context) error {
+		request := c.Request()
+		id, ok := s.sessions.userID(request)
+		if !ok {
+			return unauthorized
+		}
+		user, err := s.users.GetByID(request.Context(), id)
+		if errors.Is(err, biz.ErrUserNotFound) {
+			return unauthorized
+		}
+		if err != nil {
+			return httpapi.ErrInternal.WithCause(err)
+		}
+		if user.Disabled {
+			return unauthorized
+		}
+		c.SetRequest(request.WithContext(context.WithValue(request.Context(), sessionIdentityKey{}, user)))
+		return next(c)
 	}
-	v, _ := sess.Get(sessKeyUserID)
-	id, _ := v.(int)
-	return id
 }
 
-// sessionRole returns the authenticated user's role, or empty string.
-func sessionRole(ctx *router.Context) string {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return ""
+// RequireAdmin applies after RequireSession has loaded the current account.
+func RequireAdmin(next echo.HandlerFunc) echo.HandlerFunc {
+	forbidden := httpapi.ErrForbidden.WithMessage("admin role required")
+	return func(c *echo.Context) error {
+		if sessionIdentity(c.Request().Context()).Role != "admin" {
+			return forbidden
+		}
+		return next(c)
 	}
-	v, _ := sess.Get(sessKeyRole)
-	s2, _ := v.(string)
-	return s2
 }
 
-// sessionUsername returns the caller's username or "anonymous". Used as
-// the actor on audit rows written by mutation handlers.
-func sessionUsername(ctx *router.Context) string {
-	sess := session.FromContext(ctx.Context())
-	if sess == nil {
-		return "anonymous"
+func sessionIdentity(ctx context.Context) *biz.User {
+	return ctx.Value(sessionIdentityKey{}).(*biz.User)
+}
+
+func sessionUserID(c *echo.Context) int {
+	return sessionIdentity(c.Request().Context()).ID
+}
+
+func sessionRole(c *echo.Context) string {
+	return sessionIdentity(c.Request().Context()).Role
+}
+
+func sessionUsername(c *echo.Context) string {
+	return sessionIdentity(c.Request().Context()).Username
+}
+
+const sessionSweepInterval = time.Minute
+
+type webSession struct {
+	userID    int
+	expiresAt time.Time
+}
+
+type webSessions struct {
+	name   string
+	secure bool
+	ttl    time.Duration
+
+	mu      sync.Mutex
+	entries map[string]webSession
+}
+
+func newWebSessions(config conf.DockerySession) (*webSessions, func()) {
+	name := config.CookieName
+	if name == "" {
+		name = "dockery_session"
 	}
-	v, _ := sess.Get(sessKeyUsername)
-	if name, ok := v.(string); ok && name != "" {
-		return name
+	ttl := time.Duration(config.TTLHours) * time.Hour
+	if ttl <= 0 {
+		ttl = 7 * 24 * time.Hour
 	}
-	return "anonymous"
+	sessions := &webSessions{name: name, secure: config.CookieSecure, ttl: ttl, entries: make(map[string]webSession)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(sessionSweepInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				sessions.removeExpired(now)
+			}
+		}
+	}()
+	return sessions, func() {
+		cancel()
+		<-done
+	}
+}
+
+func (s *webSessions) removeExpired(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, entry := range s.entries {
+		if !now.Before(entry.expiresAt) {
+			delete(s.entries, id)
+		}
+	}
+}
+
+func (s *webSessions) start(w http.ResponseWriter, r *http.Request, userID int) {
+	var token [32]byte
+	// crypto/rand either fills the buffer or terminates on Go 1.25+.
+	_, _ = rand.Read(token[:])
+	id := hex.EncodeToString(token[:])
+	now := time.Now()
+
+	s.mu.Lock()
+	if previous, err := r.Cookie(s.name); err == nil {
+		delete(s.entries, previous.Value)
+	}
+	s.entries[id] = webSession{userID: userID, expiresAt: now.Add(s.ttl)}
+	s.mu.Unlock()
+
+	s.setCookie(w, id, int(s.ttl.Seconds()))
+}
+
+func (s *webSessions) userID(r *http.Request) (int, bool) {
+	cookie, err := r.Cookie(s.name)
+	if err != nil {
+		return 0, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[cookie.Value]
+	if !ok || !time.Now().Before(entry.expiresAt) {
+		delete(s.entries, cookie.Value)
+		return 0, false
+	}
+	return entry.userID, true
+}
+
+func (s *webSessions) end(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(s.name); err == nil {
+		s.mu.Lock()
+		delete(s.entries, cookie.Value)
+		s.mu.Unlock()
+	}
+	s.setCookie(w, "", -1)
+}
+
+func (s *webSessions) setCookie(w http.ResponseWriter, id string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.name, Value: id, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
+	})
 }

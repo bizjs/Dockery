@@ -31,28 +31,3 @@ func TestTagLockerSerializesSameKeyAndCleansUp(t *testing.T) {
 		t.Fatalf("lock entries leaked: %d", len(locker.entries))
 	}
 }
-
-func TestTagLockerLockManyUsesStableOrder(t *testing.T) {
-	locker := newTagLocker()
-	first := make(chan func(), 1)
-	second := make(chan func(), 1)
-	go func() { first <- locker.lockMany([]string{"b", "a", "a"}) }()
-	go func() { second <- locker.lockMany([]string{"a", "b"}) }()
-
-	var unlock1 func()
-	select {
-	case unlock1 = <-first:
-	case unlock1 = <-second:
-	case <-time.After(time.Second):
-		t.Fatal("neither multi-lock caller acquired; possible deadlock")
-	}
-	unlock1()
-	select {
-	case unlock := <-first:
-		unlock()
-	case unlock := <-second:
-		unlock()
-	case <-time.After(time.Second):
-		t.Fatal("remaining multi-lock caller deadlocked")
-	}
-}

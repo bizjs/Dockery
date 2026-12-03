@@ -26,7 +26,7 @@ interface ViewState {
   page: number;
   pageSize: number;
   loading: boolean;
-  error: string | null;
+  error: 'catalog.loadError' | null;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -77,16 +77,22 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
         q: this.data.searchQuery || undefined,
       });
       if (mySeq !== this.reqSeq) return;
+      const lastPage = Math.ceil(resp.total / this.data.pageSize) - 1;
+      if (resp.total > 0 && this.data.page > lastPage) {
+        this.data.page = lastPage;
+        await this.fetch();
+        return;
+      }
       Object.assign(this.data, {
         items: resp.items,
         total: resp.total,
         loading: false,
       });
-    } catch (err) {
+    } catch {
       if (mySeq !== this.reqSeq) return;
       Object.assign(this.data, {
         loading: false,
-        error: err instanceof Error ? err.message : 'Failed to load repositories',
+        error: 'catalog.loadError',
       });
     }
   }

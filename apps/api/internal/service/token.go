@@ -2,7 +2,6 @@ package service
 
 import (
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,12 +9,12 @@ import (
 	"api/internal/biz"
 	"api/internal/util/scope"
 
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 // TokenService implements the Docker Registry token auth realm.
 // The response shape is fixed by the Docker spec — we bypass the
-// kratoscarf envelope by writing through ctx.JSON directly.
+// API envelope by writing through ctx.JSON directly.
 type TokenService struct {
 	users *biz.UserUsecase
 	perms *biz.PermissionUsecase
@@ -45,19 +44,19 @@ type dockerErrorItem struct {
 	Detail  any    `json:"detail,omitempty"`
 }
 
-func writeDockerError(ctx *router.Context, status int, code, msg string) error {
+func writeDockerError(ctx *echo.Context, status int, code, msg string) error {
 	// Challenge the client in a Docker-compatible way.
 	// The handler returns nil because we've fully written the response;
-	// kratoscarf must not wrap it in the {code,message,data} envelope.
-	ctx.SetHeader("WWW-Authenticate", `Basic realm="dockery"`)
+	// the API must not wrap it in the {code,message,data} envelope.
+	ctx.Response().Header().Set("WWW-Authenticate", `Basic realm="dockery"`)
 	return ctx.JSON(status, dockerError{
 		Errors: []dockerErrorItem{{Code: code, Message: msg}},
 	})
 }
 
 // Issue is hit by the docker CLI on the 401 / WWW-Authenticate bounce.
-func (s *TokenService) Issue(ctx *router.Context) error {
-	username, password, ok := parseBasicAuth(ctx.Header("Authorization"))
+func (s *TokenService) Issue(ctx *echo.Context) error {
+	username, password, ok := parseBasicAuth(ctx.Request().Header.Get("Authorization"))
 	if !ok {
 		// Probe request (no creds) — Docker login uses this to detect the realm.
 		// Return a valid but-empty-access token so docker treats the login as OK.
@@ -65,12 +64,12 @@ func (s *TokenService) Issue(ctx *router.Context) error {
 		return s.issueAnonymous(ctx)
 	}
 
-	clientIP := ctx.ClientIP()
-	requestedScopes := ctx.QueryArray("scope")
+	clientIP := ctx.RealIP()
+	requestedScopes := ctx.QueryParams()["scope"]
 
-	user, err := s.users.VerifyCredentials(ctx.Context(), username, password)
+	user, err := s.users.VerifyCredentials(ctx.Request().Context(), username, password)
 	if err != nil {
-		s.audit.Write(ctx.Context(), biz.AuditEntry{
+		s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 			Actor:    username,
 			Action:   biz.ActionTokenDenied,
 			Scope:    joinScopes(requestedScopes),
@@ -86,7 +85,7 @@ func (s *TokenService) Issue(ctx *router.Context) error {
 	requested, _ := scope.ParseMany(requestedScopes)
 
 	// Resolve what the user is actually allowed to do.
-	resolved, err := s.perms.ResolveAccess(ctx.Context(), user, requested)
+	resolved, err := s.perms.ResolveAccess(ctx.Request().Context(), user, requested)
 	if err != nil {
 		return writeDockerError(ctx, http.StatusInternalServerError, "DENIED", "authorization lookup failed")
 	}
@@ -103,7 +102,7 @@ func (s *TokenService) Issue(ctx *router.Context) error {
 		return writeDockerError(ctx, http.StatusInternalServerError, "DENIED", "token signing failed")
 	}
 
-	s.audit.Write(ctx.Context(), biz.AuditEntry{
+	s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 		Actor:    user.Username,
 		Action:   biz.ActionTokenIssued,
 		Scope:    describeAccess(access),
@@ -143,7 +142,7 @@ func joinScopes(ss []string) string {
 // client's initial `docker login` (which sends no credentials on the
 // probe) succeeds with "Login Succeeded". Subsequent push/pull will
 // re-challenge with real scopes; this time Basic Auth is attached.
-func (s *TokenService) issueAnonymous(ctx *router.Context) error {
+func (s *TokenService) issueAnonymous(ctx *echo.Context) error {
 	tok, err := s.iss.IssueRegistryToken("", nil)
 	if err != nil {
 		return writeDockerError(ctx, http.StatusInternalServerError, "DENIED", "token signing failed")
@@ -173,6 +172,3 @@ func parseBasicAuth(header string) (user, pass string, ok bool) {
 	}
 	return s[:idx], s[idx+1:], true
 }
-
-// Silence unused import in early builds.
-var _ = errors.New

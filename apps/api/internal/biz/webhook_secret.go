@@ -41,10 +41,6 @@ func NewWebhookSecret(c WebhookSecretConfig) (*WebhookSecret, error) {
 	return &WebhookSecret{value: v}, nil
 }
 
-// Value returns the raw secret. Only service/webhook.go should read
-// this to pass along in internal-only wiring (never to log / return).
-func (s *WebhookSecret) Value() string { return s.value }
-
 // Verify compares `token` (the bearer value, no "Bearer " prefix) to
 // the persisted secret in constant time so timing attacks don't reveal
 // partial matches.

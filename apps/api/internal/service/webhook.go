@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"sync"
 
 	"api/internal/biz"
+	"api/internal/httpapi"
 
-	"github.com/bizjs/kratoscarf/response"
-	"github.com/bizjs/kratoscarf/router"
+	"github.com/labstack/echo/v5"
 )
 
 // repoMetaRefresher is the slice of RepoMetaUsecase this handler uses.
@@ -33,9 +34,9 @@ const seenEventCap = 1024
 // a public route (no session) because distribution dials the endpoint
 // using a Bearer shared secret — sessions don't apply there.
 //
-// The /api/internal/registry-events URL is a convention: nginx routes
+// The /api/internal/registry-events URL is a convention: Caddy routes
 // anything under /api/ to dockery-api, and distribution talks directly
-// to dockery-api via loopback (not through nginx), so "internal" in the
+// to dockery-api directly via loopback, so "internal" in the
 // path is just a marker for humans reading the access log.
 type WebhookService struct {
 	secret *biz.WebhookSecret
@@ -123,12 +124,12 @@ type registryEventTarget struct {
 //   - pull on a manifest mediaType    → bump pull_count + last_pulled_at
 //   - anything on a blob mediaType    → ignored (noisy, redundant
 //     with the manifest-level event that fires in the same push/pull)
-func (s *WebhookService) Handle(ctx *router.Context) error {
+func (s *WebhookService) Handle(ctx *echo.Context) error {
 	if err := s.authorize(ctx); err != nil {
 		return err
 	}
 
-	// Decode the body directly rather than via ctx.Bind: distribution
+	// Decode the body directly rather than via the standard body binder: distribution
 	// POSTs notifications with Content-Type
 	// "application/vnd.docker.distribution.events.v1+json", and Bind
 	// selects a codec by content subtype — it has no decoder for that
@@ -136,17 +137,19 @@ func (s *WebhookService) Handle(ctx *router.Context) error {
 	// header, so read and unmarshal it ourselves and stay
 	// content-type-agnostic.
 	//
-	// LimitReader caps the buffered body — real distribution envelopes
-	// are a few KB, so 1 MiB is generous headroom while keeping a rogue
-	// loopback caller from forcing an arbitrary-size allocation. An
-	// oversized payload truncates and fails the Unmarshal below as a 400.
-	body, err := io.ReadAll(io.LimitReader(ctx.Request().Body, 1<<20))
+	// Read one extra byte to catch oversized bodies even when their prefix
+	// alone is valid JSON.
+	const maxEventBytes = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(ctx.Request().Body, maxEventBytes+1))
 	if err != nil {
-		return response.ErrBadRequest.WithMessage("read request body")
+		return httpapi.ErrBadRequest.WithMessage("read request body")
+	}
+	if len(body) > maxEventBytes {
+		return httpapi.NewError(http.StatusRequestEntityTooLarge, 41300, "registry event payload exceeds 1 MiB")
 	}
 	var env registryEventEnvelope
 	if err := json.Unmarshal(body, &env); err != nil {
-		return response.ErrBadRequest.WithMessage("invalid event payload")
+		return httpapi.ErrBadRequest.WithMessage("invalid event payload")
 	}
 
 	// Deduplicate repos we'll enqueue — a single push can emit several
@@ -175,22 +178,22 @@ func (s *WebhookService) Handle(ctx *router.Context) error {
 			// Pull counts update immediately; refresh only if we've
 			// never seen this repo before (the increment is a no-op on
 			// a missing row, but a follow-up refresh will materialize it).
-			s.meta.IncrementPull(ctx.Context(), ev.Target.Repository)
+			s.meta.IncrementPull(ctx.Request().Context(), ev.Target.Repository)
 		}
 	}
 	for repo := range refreshSet {
 		s.meta.EnqueueRefresh(repo)
 	}
-	return ctx.Success(nil)
+	return httpapi.Success(ctx, nil)
 }
 
-func (s *WebhookService) authorize(ctx *router.Context) error {
+func (s *WebhookService) authorize(ctx *echo.Context) error {
 	// Single message for both "missing" and "wrong" token so an attacker
 	// probing the endpoint can't distinguish which failure mode they hit.
-	auth := ctx.Header("Authorization")
+	auth := ctx.Request().Header.Get("Authorization")
 	const prefix = "Bearer "
 	if !strings.HasPrefix(auth, prefix) || !s.secret.Verify(auth[len(prefix):]) {
-		return response.ErrUnauthorized.WithMessage("unauthorized")
+		return httpapi.ErrUnauthorized.WithMessage("unauthorized")
 	}
 	return nil
 }
@@ -215,4 +218,3 @@ func isManifestMediaType(mt string) bool {
 	}
 	return false
 }
-

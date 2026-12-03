@@ -24,6 +24,7 @@ export function formatPlatform(p: Pick<PlatformEntry, 'os' | 'architecture' | 'v
  */
 export function compactArchLabel(
   platforms: ReadonlyArray<Pick<PlatformEntry, 'os' | 'architecture' | 'variant'>>,
+  formatMore: (platform: string, count: number) => string,
 ): { label: string; title: string } {
   const runnable = platforms.filter((p) => p.os !== 'unknown');
   const formatted = runnable.map(formatPlatform);
@@ -31,5 +32,5 @@ export function compactArchLabel(
   if (formatted.length === 0) return { label: '-', title: '' };
   if (formatted.length === 1) return { label: formatted[0], title };
   if (formatted.length === 2) return { label: formatted.join(', '), title };
-  return { label: `${formatted[0]} +${formatted.length - 1} more`, title };
+  return { label: formatMore(formatted[0], formatted.length - 1), title };
 }

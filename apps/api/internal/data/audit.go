@@ -7,18 +7,15 @@ import (
 	"api/internal/biz"
 	"api/internal/data/ent"
 	"api/internal/data/ent/auditlog"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type auditRepo struct {
 	data *Data
-	log  *log.Helper
 }
 
 // NewAuditRepo adapts ent's AuditLog client to biz.AuditRepo.
-func NewAuditRepo(d *Data, logger log.Logger) biz.AuditRepo {
-	return &auditRepo{data: d, log: log.NewHelper(log.With(logger, "module", "data/audit"))}
+func NewAuditRepo(d *Data) biz.AuditRepo {
+	return &auditRepo{data: d}
 }
 
 func (r *auditRepo) Create(ctx context.Context, e *biz.AuditEntry) error {
@@ -57,7 +54,9 @@ func (r *auditRepo) Query(ctx context.Context, f biz.AuditFilter) ([]*biz.AuditE
 		q = q.Where(auditlog.TsGTE(time.Unix(f.Since, 0)))
 	}
 	if f.Until > 0 {
-		q = q.Where(auditlog.TsLTE(time.Unix(f.Until, 0)))
+		// API timestamps use seconds, so the upper bound includes events
+		// with fractional timestamps within that second.
+		q = q.Where(auditlog.TsLT(time.Unix(f.Until, 0).Add(time.Second)))
 	}
 
 	// Count first so callers can render pagination; do it before the

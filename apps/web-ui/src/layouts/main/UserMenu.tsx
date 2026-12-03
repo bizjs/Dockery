@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router';
+import { useTranslation } from 'react-i18next';
 import { LogOut, User as UserIcon, Users as UsersIcon, Key, Wrench, ScrollText, Settings } from 'lucide-react';
 
 import { currentUserViewModel } from '@/hooks/use-current-user';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LocalizedDialogContent } from '@/components/common/LocalizedDialogContent';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -28,13 +29,14 @@ import { ApiError } from '@/services/api';
 /** Header-embedded user menu: shows current user, admin links, self-service
  *  password change, and logout. */
 export function UserMenu() {
+  const { t } = useTranslation();
   const s = currentUserViewModel.useSnapshot();
   const navigate = useNavigate();
 
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
-  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwError, setPwError] = useState<'tooShort' | 'currentRequired' | 'currentIncorrect' | 'failed' | null>(null);
   const [pwSubmitting, setPwSubmitting] = useState(false);
   const [pwSuccess, setPwSuccess] = useState(false);
 
@@ -57,14 +59,14 @@ export function UserMenu() {
     setPwOpen(true);
   }
 
-  async function submitPwChange(e: React.FormEvent) {
+  async function submitPwChange(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (newPw.length < 8) {
-      setPwError('New password must be at least 8 characters');
+      setPwError('tooShort');
       return;
     }
     if (!oldPw) {
-      setPwError('Current password required');
+      setPwError('currentRequired');
       return;
     }
     setPwSubmitting(true);
@@ -77,7 +79,7 @@ export function UserMenu() {
       setNewPw('');
       setTimeout(() => setPwOpen(false), 800);
     } catch (err) {
-      setPwError(err instanceof ApiError ? err.message : 'Password change failed');
+      setPwError(err instanceof ApiError && err.code === 40102 ? 'currentIncorrect' : 'failed');
     } finally {
       setPwSubmitting(false);
     }
@@ -87,67 +89,67 @@ export function UserMenu() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="gap-2">
+          <Button variant="ghost" size="sm" className="min-w-0 gap-2">
             <UserIcon className="h-4 w-4" />
-            <span>{user.username}</span>
-            <span className="text-xs text-header-accent-text">({user.role})</span>
+            <span className="truncate sm:max-w-40">{user.username}</span>
+            <span className="shrink-0 text-xs text-header-accent-text">({t(`userMenu.roles.${user.role}`)})</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuLabel>Signed in as {user.username}</DropdownMenuLabel>
+          <DropdownMenuLabel>{t('userMenu.signedInAs', { username: user.username })}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           {currentUserViewModel.isAdmin && (
             <>
               <DropdownMenuItem asChild>
                 <Link to="/admin/users" className="cursor-pointer">
                   <UsersIcon className="h-4 w-4 mr-2" />
-                  Manage users
+                  {t('userMenu.manageUsers')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/settings" className="cursor-pointer">
                   <Settings className="h-4 w-4 mr-2" />
-                  Settings
+                  {t('userMenu.settings')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/maintenance" className="cursor-pointer">
                   <Wrench className="h-4 w-4 mr-2" />
-                  Maintenance
+                  {t('userMenu.maintenance')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/audit" className="cursor-pointer">
                   <ScrollText className="h-4 w-4 mr-2" />
-                  Audit log
+                  {t('userMenu.auditLog')}
                 </Link>
               </DropdownMenuItem>
             </>
           )}
           <DropdownMenuItem onSelect={openPwDialog}>
             <Key className="h-4 w-4 mr-2" />
-            Change password
+            {t('userMenu.password.title')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={doLogout}>
             <LogOut className="h-4 w-4 mr-2" />
-            Sign out
+            {t('userMenu.signOut')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
       <Dialog open={pwOpen} onOpenChange={setPwOpen}>
-        <DialogContent>
-          <form onSubmit={submitPwChange}>
+        <LocalizedDialogContent closeLabel={t('userMenu.password.close')}>
+          <form onSubmit={submitPwChange} noValidate>
             <DialogHeader>
-              <DialogTitle>Change password</DialogTitle>
+              <DialogTitle>{t('userMenu.password.title')}</DialogTitle>
               <DialogDescription>
-                Enter your current password and choose a new one (≥ 8 characters).
+                {t('userMenu.password.description')}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="self-old-password">Current password</Label>
+                <Label htmlFor="self-old-password">{t('userMenu.password.current')}</Label>
                 <Input
                   id="self-old-password"
                   type="password"
@@ -159,7 +161,7 @@ export function UserMenu() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="self-new-password">New password</Label>
+                <Label htmlFor="self-new-password">{t('userMenu.password.new')}</Label>
                 <Input
                   id="self-new-password"
                   type="password"
@@ -171,8 +173,8 @@ export function UserMenu() {
                   required
                 />
               </div>
-              {pwError && <p className="text-sm text-destructive">{pwError}</p>}
-              {pwSuccess && <p className="text-sm text-emerald-600">Password updated.</p>}
+              {pwError && <p role="alert" className="text-sm text-destructive">{t(`userMenu.password.error.${pwError}`)}</p>}
+              {pwSuccess && <p className="text-sm text-emerald-600">{t('userMenu.password.updated')}</p>}
             </div>
             <DialogFooter>
               <Button
@@ -181,14 +183,14 @@ export function UserMenu() {
                 onClick={() => setPwOpen(false)}
                 disabled={pwSubmitting}
               >
-                Cancel
+                {t('userMenu.password.cancel')}
               </Button>
               <Button type="submit" disabled={pwSubmitting}>
-                {pwSubmitting ? 'Saving…' : 'Change password'}
+                {t(pwSubmitting ? 'userMenu.password.saving' : 'userMenu.password.title')}
               </Button>
             </DialogFooter>
           </form>
-        </DialogContent>
+        </LocalizedDialogContent>
       </Dialog>
     </>
   );

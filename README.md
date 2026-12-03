@@ -1,6 +1,6 @@
 # Dockery
 
-自托管 Docker Registry —— **Distribution v3.1.0 + React UI + 账户/权限 + 单镜像**。一个容器跑 registry、API、Web UI，同一个 nginx 端口对外。面向小团队 / 个人开发者。
+自托管 Docker Registry —— **Distribution v3.1.0 + React UI + 账户/权限 + 单镜像**。一个容器运行 registry、API 和 Web UI，由 Caddy 提供统一入口。面向小团队 / 个人开发者。
 
 [English](./README_EN.md) · [部署指南](./docs/deployment.md) · [设计文档](./docs/dockery-design.md) · [变更日志](./CHANGELOG.md)
 
@@ -43,7 +43,7 @@ make dev DOCKERY_ADMIN_PASSWORD='change-me'   # 本地构建镜像并启动整�
 open http://localhost:5001      # 用 admin / change-me 登录
 ```
 
-`DOCKERY_ADMIN_PASSWORD` 只在 `/data` 首次初始化时生效。TLS 请自挂反向代理（M4 会内置）。
+`DOCKERY_ADMIN_PASSWORD` 只在首次初始化管理员时生效。生产 HTTPS 由前置反向代理提供。[TLS 配置](./docs/deployment.md#51-tls-终端)
 
 ### 推送镜像
 
@@ -55,7 +55,7 @@ docker push localhost:5001/demo/hello:1
 
 ## 正式部署
 
-生产环境直接拉预构建镜像 —— [`ghcr.io/bizjs/dockery`](https://github.com/bizjs/Dockery/pkgs/container/dockery),不要从源码构建。**生产必须钉具体版本号**,别用滚动的 `:latest`。TLS 请自挂反向代理(nginx / Caddy / Traefik);未启用 TLS 时,docker 客户端要把 `localhost:5001`(或实际地址)加进 `insecure-registries`。
+生产部署使用预构建镜像，建议固定已验证的镜像标签或摘要。内置 Caddy 提供 HTTP，下方示例将端口绑定到宿主机回环地址，由同机反向代理提供 HTTPS。[镜像仓库](https://github.com/bizjs/Dockery/pkgs/container/dockery) · [TLS 配置](./docs/deployment.md#51-tls-终端)
 
 ### 方式 A —— `docker run`
 
@@ -63,43 +63,37 @@ docker push localhost:5001/demo/hello:1
 docker run -d \
   --name dockery \
   --restart unless-stopped \
-  -p 5001:5000 \
+  -p 127.0.0.1:5001:5000 \
   -v /srv/dockery:/data \
-  -e DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot' \
-  -e REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token' \
-  ghcr.io/bizjs/dockery:0.1.0
+  -e DOCKERY_ADMIN_PASSWORD \
+  -e DOCKERY_PUBLIC_URL='https://registry.example.com' \
+  'ghcr.io/bizjs/dockery:<version>'
 ```
+
+运行前导出 `DOCKERY_ADMIN_PASSWORD`，并选择支持 `DOCKERY_PUBLIC_URL` 的镜像版本。密钥和旧版镜像配置见 [部署指南](./docs/deployment.md#2-快速部署)。
 
 `-v /srv/dockery:/data` 把宿主目录 bind-mount 到容器,生产推荐(好备份)。快速尝试用 named volume(`-v dockery-data:/data`)也行。详见 [存储](#存储--data常用)。
 
 ### 方式 B —— `docker compose`
 
-用仓库里的 [`docker-compose.ghcr.yml`](./docker-compose.ghcr.yml):
+在 `docker-compose.ghcr.yml` 同目录运行 `cp -n .env.example .env`，填好管理员密码和 `DOCKERY_PUBLIC_URL`，再用 `DOCKERY_IMAGE` 固定镜像版本。[生产变量模板](./.env.example) · [部署指南](./docs/deployment.md#2-快速部署)
 
 ```bash
-export DOCKERY_ADMIN_PASSWORD='change-me-on-first-boot'
-export REGISTRY_AUTH_TOKEN_REALM='https://registry.example.com/token'
-export DOCKERY_IMAGE='ghcr.io/bizjs/dockery:0.1.0'   # 钉版本
-
 docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-首次启动会用 `DOCKERY_ADMIN_PASSWORD` 创建 admin,之后这个环境变量被忽略(改密去 UI 或用 `dockery-api user passwd`)。
+后端只在用户表为空时使用初始管理员密码。Registry 上传签名密钥首次启动时自动写入 `/data/config/registry-secret`，重启和升级时复用。
 
 ## 用户与权限管理
 
 **Web UI（管理员菜单 → Manage users）** —— 创建用户、改角色、改密、启用/禁用、删除，以及通过 permissions 抽屉给 `write` / `view` 用户添加/编辑/撤销仓库模式。`view` 角色登录后不会看到删除按钮。所有用户都可在头像菜单里自助改密。
 
-**CLI 备用**（无需启动 HTTP 服务）：
+**账号应急恢复**。无法登录 Web UI 时，先确认管理员用户名，再按提示重置密码。这两条命令直接访问数据库，无需启动 HTTP 服务。示例以 `admin` 为用户名。
 
 ```bash
-docker exec -it dockery dockery-api -conf /etc/dockery user list
-docker exec -it dockery dockery-api -conf /etc/dockery user create alice write
-docker exec -it dockery dockery-api -conf /etc/dockery user grant  alice 'alice/*,shared/app'
-docker exec -it dockery dockery-api -conf /etc/dockery user passwd alice
-docker exec -it dockery dockery-api -conf /etc/dockery user revoke 42     # permission id
-docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
+docker exec dockery dockery-api -conf /etc/dockery user list
+docker exec -it dockery dockery-api -conf /etc/dockery user passwd admin
 ```
 
 系统会拒绝删除或降级最后一个 admin。
@@ -112,26 +106,26 @@ docker exec -it dockery dockery-api -conf /etc/dockery user delete alice
 
 ### 环境变量
 
-按级别分组：**必须**(否则启动不了)、**常用**(生产几乎都要改)、**其他**(高级透传项)。
-
-**必须**
+**生产 Compose 必填**
 
 | 变量 | 说明 |
 |---|---|
-| `DOCKERY_ADMIN_PASSWORD` | 首次启动的 admin 密码。`/data` 为空时必填,之后忽略。空 DB + 未设 → api 故意 fatal(不随机生成密码,避免日志泄漏)。 |
+| `DOCKERY_ADMIN_PASSWORD` | 初始化管理员的密码，仅在用户表为空时生效。 |
+| `DOCKERY_PUBLIC_URL` | Docker 客户端可达的 HTTPS 基础地址，容器自动追加 `/token`。 |
 
-**常用**(生产)
+**其他生产配置**
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `REGISTRY_AUTH_TOKEN_REALM` | `http://localhost:5001/token` | distribution 在 `WWW-Authenticate` 里告诉 docker CLI 去哪拿 JWT。**必须是 docker CLI 实际能访问到的 URL**,例 `https://registry.example.com/token`。填错 → `docker push` 401。 |
+| `REGISTRY_AUTH_TOKEN_REALM` | 由 `DOCKERY_PUBLIC_URL` 派生 | 兼容覆盖项。通过自定义部署配置显式传入容器时优先，值为完整 token 地址，如 `https://registry.example.com/token`。 |
 | `DOCKERY_ADMIN_USERNAME` | `admin` | 首次启动的 admin 用户名。users 表为空才生效。 |
-| `DOCKERY_IMAGE` *(仅 compose)* | `ghcr.io/bizjs/dockery:latest` | 固定镜像 tag,例如 `ghcr.io/bizjs/dockery:0.1.0`。 |
+| `DOCKERY_IMAGE` *(仅 Compose)* | `ghcr.io/bizjs/dockery:latest` | 建议固定到已验证的镜像标签或摘要。 |
 
 **其他**(高级)
 
 | 变量 | 说明 |
 |---|---|
+| `REGISTRY_HTTP_SECRET` | 可选的上传签名密钥覆盖项。自定义部署显式传入容器时优先，默认使用持久文件。 |
 | `REGISTRY_STORAGE_*` | 原样透传给 distribution,切 S3 / OSS / Azure 等存储后端。见 [distribution 配置文档](https://distribution.github.io/distribution/about/configuration/)。 |
 | 其他 `REGISTRY_*` | `REGISTRY_<SECTION>_<FIELD>` 都会被 distribution 消费(日志级别、HTTP header 等)。 |
 | `DOCKERY_OTEL_ENDPOINT` | OTLP/HTTP 遥测端点,例如 `http://jaeger:4318`。**默认不设,遥测关闭**。distribution v3 默认会往 `localhost:4318` 刷 traces,不开收集器就会持续打 `connection refused`;Dockerfile 因此固定 `OTEL_SDK_DISABLED=true`,只有设置本变量时才打开并把 `OTEL_EXPORTER_OTLP_ENDPOINT` 指过去。 |
@@ -162,7 +156,8 @@ volumes:
 ├── db/dockery.db      SQLite(users / repo_permissions / audit_log)
 └── config/
     ├── jwt-private.pem  Ed25519 私钥(0600),单一真源
-    └── jwt-jwks.json    每次启动由私钥派生
+    ├── jwt-jwks.json    每次启动由私钥派生
+    └── registry-secret  Registry 上传签名密钥(0600)
 ```
 
 **备份 = `/data` 整包**。丢 `jwt-private.pem` → 签出去的 token 全废;丢 `dockery.db` → 用户表重置。
@@ -174,7 +169,7 @@ volumes:
 ```
            外部 :5001 (host → :5000 container)
                        │
-                   [ nginx ]
+                   [ Caddy ]
     ┌────────────┬────────┬────────────┐
     │            │        │            │
    / 静态     /token   /api/*       /v2/*
@@ -193,7 +188,7 @@ volumes:
 ## 本地开发
 
 ```bash
-# 整套后端（api + registry + nginx，:5001，从源码构建）
+# 整套服务（API + Registry + Caddy，宿主机端口 :5001，从源码构建）
 make dev DOCKERY_ADMIN_PASSWORD='change-me'
 
 # 前端热重载（:5173，/api /token /v2 都代理到 :5001）

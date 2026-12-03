@@ -3,17 +3,20 @@ import { userService, type UserView } from '@/services/user.service';
 import { permissionService, type PermissionView } from '@/services/permission.service';
 import type { UserRole } from '@/services/auth.service';
 import { ApiError } from '@/services/api';
+import type en from '@/locales/en.json';
+
+type UserError = `users.error.${keyof typeof en.users.error}`;
 
 interface State {
   users: UserView[];
   loading: boolean;
-  error: string | null;
+  error: UserError | null;
 
   // Create-user dialog
   createOpen: boolean;
   createForm: { username: string; password: string; role: UserRole };
   createSubmitting: boolean;
-  createError: string | null;
+  createError: UserError | 'login.error.required' | null;
 
   // Delete confirmation
   deleteTarget: UserView | null;
@@ -23,12 +26,12 @@ interface State {
   pwTarget: UserView | null;
   pwForm: { newPassword: string };
   pwSubmitting: boolean;
-  pwError: string | null;
+  pwError: UserError | null;
 
   // Permissions drawer
   permsTarget: UserView | null;
   permsLoading: boolean;
-  permsError: string | null;
+  permsError: UserError | null;
   perms: PermissionView[];
   permsAddText: string;
   permsAddSubmitting: boolean;
@@ -76,10 +79,10 @@ export class UsersViewModel extends ViewModelBase<State> {
     try {
       const { items } = await userService.list();
       Object.assign(this.data, { users: items, loading: false });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         loading: false,
-        error: err instanceof ApiError ? err.message : 'Failed to load users',
+        error: 'users.error.load',
       });
     }
   }
@@ -105,11 +108,11 @@ export class UsersViewModel extends ViewModelBase<State> {
   async submitCreate(): Promise<boolean> {
     const { username, password, role } = this.data.createForm;
     if (!username || !password) {
-      this.data.createError = 'Username and password required';
+      this.data.createError = 'login.error.required';
       return false;
     }
     if (password.length < 8) {
-      this.data.createError = 'Password must be at least 8 characters';
+      this.data.createError = 'users.error.shortPassword';
       return false;
     }
     Object.assign(this.data, { createSubmitting: true, createError: null });
@@ -124,7 +127,9 @@ export class UsersViewModel extends ViewModelBase<State> {
     } catch (err) {
       Object.assign(this.data, {
         createSubmitting: false,
-        createError: err instanceof ApiError ? err.message : 'Create failed',
+        createError: err instanceof ApiError && err.status === 409
+          ? 'users.error.usernameConflict'
+          : 'users.error.create',
       });
       return false;
     }
@@ -155,7 +160,9 @@ export class UsersViewModel extends ViewModelBase<State> {
       Object.assign(this.data, {
         deleteSubmitting: false,
         deleteTarget: null,
-        error: err instanceof ApiError ? err.message : 'Delete failed',
+        error: target.role === 'admin' && err instanceof ApiError && err.status === 400
+          ? 'users.error.deleteAdmin'
+          : 'users.error.delete',
       });
     }
   }
@@ -166,8 +173,8 @@ export class UsersViewModel extends ViewModelBase<State> {
     try {
       const updated = await userService.update(u.id, { disabled: !u.disabled });
       this.data.users = this.data.users.map((x) => (x.id === u.id ? updated : x));
-    } catch (err) {
-      this.data.error = err instanceof ApiError ? err.message : 'Update failed';
+    } catch {
+      this.data.error = 'users.error.status';
     }
   }
 
@@ -181,7 +188,9 @@ export class UsersViewModel extends ViewModelBase<State> {
         error: null,
       });
     } catch (err) {
-      this.data.error = err instanceof ApiError ? err.message : 'Role change failed';
+      this.data.error = u.role === 'admin' && err instanceof ApiError && err.status === 400
+        ? 'users.error.demoteAdmin'
+        : 'users.error.role';
     }
   }
 
@@ -208,7 +217,7 @@ export class UsersViewModel extends ViewModelBase<State> {
     if (!target) return false;
     const { newPassword } = this.data.pwForm;
     if (newPassword.length < 8) {
-      this.data.pwError = 'Password must be at least 8 characters';
+      this.data.pwError = 'users.error.shortPassword';
       return false;
     }
     Object.assign(this.data, { pwSubmitting: true, pwError: null });
@@ -216,10 +225,10 @@ export class UsersViewModel extends ViewModelBase<State> {
       await userService.setPassword(target.id, { new_password: newPassword });
       Object.assign(this.data, { pwTarget: null, pwSubmitting: false });
       return true;
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         pwSubmitting: false,
-        pwError: err instanceof ApiError ? err.message : 'Password reset failed',
+        pwError: 'users.error.password',
       });
       return false;
     }
@@ -240,10 +249,10 @@ export class UsersViewModel extends ViewModelBase<State> {
     try {
       const { items } = await permissionService.listForUser(u.id);
       Object.assign(this.data, { perms: items, permsLoading: false });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         permsLoading: false,
-        permsError: err instanceof ApiError ? err.message : 'Failed to load permissions',
+        permsError: 'users.error.permissionsLoad',
       });
     }
   }
@@ -272,7 +281,7 @@ export class UsersViewModel extends ViewModelBase<State> {
       .map((p) => p.trim())
       .filter(Boolean);
     if (patterns.length === 0) {
-      this.data.permsError = 'Enter at least one pattern';
+      this.data.permsError = 'users.error.patternsRequired';
       return;
     }
     Object.assign(this.data, { permsAddSubmitting: true, permsError: null });
@@ -285,10 +294,10 @@ export class UsersViewModel extends ViewModelBase<State> {
         permsAddText: '',
         permsAddSubmitting: false,
       });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         permsAddSubmitting: false,
-        permsError: err instanceof ApiError ? err.message : 'Grant failed',
+        permsError: 'users.error.permissionsAdd',
       });
     }
   }
@@ -310,7 +319,7 @@ export class UsersViewModel extends ViewModelBase<State> {
     if (id == null) return;
     const pattern = this.data.permsEditText.trim();
     if (!pattern) {
-      this.data.permsError = 'Pattern cannot be empty';
+      this.data.permsError = 'users.error.patternRequired';
       return;
     }
     Object.assign(this.data, { permsRowBusyId: id, permsError: null });
@@ -325,7 +334,9 @@ export class UsersViewModel extends ViewModelBase<State> {
     } catch (err) {
       Object.assign(this.data, {
         permsRowBusyId: null,
-        permsError: err instanceof ApiError ? err.message : 'Update failed',
+        permsError: err instanceof ApiError && err.status === 409
+          ? 'users.error.permissionsConflict'
+          : 'users.error.permissionsUpdate',
       });
     }
   }
@@ -338,10 +349,10 @@ export class UsersViewModel extends ViewModelBase<State> {
         perms: this.data.perms.filter((x) => x.id !== p.id),
         permsRowBusyId: null,
       });
-    } catch (err) {
+    } catch {
       Object.assign(this.data, {
         permsRowBusyId: null,
-        permsError: err instanceof ApiError ? err.message : 'Revoke failed',
+        permsError: 'users.error.permissionsRevoke',
       });
     }
   }

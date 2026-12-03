@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"api/internal/conf"
@@ -11,7 +12,6 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
 
 	_ "modernc.org/sqlite"
@@ -22,8 +22,7 @@ var ProviderSet = wire.NewSet(NewData, ProvideEntClient, NewUserRepo, NewPermiss
 
 // Data wraps shared data-layer resources.
 type Data struct {
-	db  *ent.Client
-	log *log.Helper
+	db *ent.Client
 }
 
 // DB returns the ent client.
@@ -42,8 +41,8 @@ func ProvideEntClient(d *Data) *ent.Client { return d.db }
 // them out-of-band; the auto-migrate here is intended for single-node
 // self-hosted installs where ease of setup matters more than change
 // control.
-func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
-	helper := log.NewHelper(log.With(logger, "module", "data"))
+func NewData(c *conf.Data, logger *slog.Logger) (*Data, func(), error) {
+	helper := logger.With("module", "data")
 
 	stdDB, err := sql.Open(c.Database.Driver, c.Database.Source)
 	if err != nil {
@@ -59,9 +58,9 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 		_ = client.Close()
 		return nil, nil, fmt.Errorf("ent schema create: %w", err)
 	}
-	helper.Infof("ent client ready, driver=%s", c.Database.Driver)
+	helper.Info("ent client ready", "driver", c.Database.Driver)
 
-	d := &Data{db: client, log: helper}
+	d := &Data{db: client}
 	cleanup := func() {
 		helper.Info("closing ent client")
 		_ = client.Close()

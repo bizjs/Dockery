@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+# Supervisord passes the same token endpoint to Distribution and TagGuard.
+realm=$(printf '%s' "${REGISTRY_AUTH_TOKEN_REALM:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+if [ -z "$realm" ]; then
+  public_url=$(printf '%s' "${DOCKERY_PUBLIC_URL:-}" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s|/*$||')
+  realm="${public_url:-http://localhost:5001}/token"
+fi
+export REGISTRY_AUTH_TOKEN_REALM="$realm"
+
+if [ -z "${REGISTRY_HTTP_SECRET:-}" ]; then
+  secret_file=/data/config/registry-secret
+  if [ ! -e "$secret_file" ]; then
+    mkdir -p /data/config
+    tmp_secret=$(mktemp "$secret_file.XXXXXX")
+    trap 'rm -f "$tmp_secret"' EXIT
+
+    generated_secret=$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')
+    if [ "${#generated_secret}" -ne 64 ]; then
+      printf 'Failed to generate the Registry HTTP secret.\n' >&2
+      exit 1
+    fi
+    printf '%s\n' "$generated_secret" > "$tmp_secret"
+
+    # Publish the complete file without overwriting another startup's secret.
+    if ! ln "$tmp_secret" "$secret_file" 2>/dev/null && [ ! -f "$secret_file" ]; then
+      printf 'Failed to save the Registry HTTP secret to %s.\n' "$secret_file" >&2
+      exit 1
+    fi
+    rm -f "$tmp_secret"
+    trap - EXIT
+  fi
+
+  REGISTRY_HTTP_SECRET=$(cat "$secret_file")
+  if [ -z "$REGISTRY_HTTP_SECRET" ]; then
+    printf 'Registry HTTP secret file is empty: %s.\n' "$secret_file" >&2
+    exit 1
+  fi
+fi
+export REGISTRY_HTTP_SECRET
+
+exec "$@"

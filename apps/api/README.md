@@ -8,8 +8,8 @@ Go 1.25 backend for [Dockery](../../). Single static binary (`dockery-api`) that
 
 ## Stack
 
-- [go-kratos/kratos v2](https://go-kratos.dev/) — server framework
-- [bizjs/kratoscarf](https://github.com/bizjs/kratoscarf) — router / validator / response-wrapper / session / secure middleware
+- [Echo v5](https://echo.labstack.com/) — HTTP routing and middleware
+- [go-playground/validator](https://github.com/go-playground/validator) — request validation
 - [ent](https://entgo.io/) + [modernc.org/sqlite](https://pkg.go.dev/modern.org/sqlite) — ORM on pure-Go SQLite (no CGO; static binary)
 - [golang-jwt/jwt/v5](https://github.com/golang-jwt/jwt) + `crypto/ed25519` — registry token signing
 - [google/wire](https://github.com/google/wire) — DI
@@ -18,30 +18,31 @@ Go 1.25 backend for [Dockery](../../). Single static binary (`dockery-api`) that
 ## Common commands
 
 ```bash
-make init              # go mod download + install tool chain
-make api               # regenerate ent / wire after schema edits
-make run               # ./bin/dockery-api -conf ./configs  (HTTP on :5001)
-go test ./...          # unit + integration tests
+make init              # download Go dependencies
+make ent               # regenerate ent after schema edits
+make wire              # regenerate dependency wiring
+make run               # run the API on :5001 with ./configs
+go test ./...          # API package tests
 
-# Manage users without starting the HTTP server:
-./bin/dockery-api -conf ./configs user list
-./bin/dockery-api -conf ./configs user create alice write
-./bin/dockery-api -conf ./configs user grant  alice 'alice/*,shared/app'
-./bin/dockery-api -conf ./configs user passwd alice
-./bin/dockery-api -conf ./configs user revoke 42
-./bin/dockery-api -conf ./configs user delete alice
+# Emergency account recovery without starting the HTTP server
+go run ./cmd/api -conf ./configs user list
+go run ./cmd/api -conf ./configs user passwd admin
 ```
+
+Use the administrator's actual username for `user passwd`. Manage accounts and repository permissions in the Web UI.
+
+Run `make test-integration` and `make test-e2e` from the repository root. See [test setup](../../tests/README.md).
 
 ## Routes (`internal/server/routes.go`)
 
 Grouped by auth requirement:
 
 - **Public** (no session): `GET /healthz` · `GET /readyz` · `GET /ping` · `GET /token`
-- **Session loaded, not required**: `POST /api/auth/login`
+- **Login**: `POST /api/auth/login` starts an in-memory session and sends the session cookie.
 - **Session required**: `/api/auth/{logout,me}`, `/api/users/{id}/password` (self-or-admin), `/api/registry/{catalog,tags,manifests,blobs}`
 - **Session + admin**: `/api/users/*` CRUD, `/api/users/{id}/permissions`, `/api/permissions/{id}`, `/api/admin/{gc,rotate-signing-key}`, `/api/audit`
 
-`/token` bypasses the kratoscarf `{code,message,data}` envelope — it returns the Docker-spec `{token, access_token, expires_in, issued_at}` shape via `ctx.JSON`. Everything else goes through the envelope (`ctx.Success`) and the shared ErrorEncoder.
+Web API handlers return the `{code,message,data}` envelope. The `/token` endpoint and TagGuard use the native Docker Registry response formats.
 
 ## Config (`configs/config.yaml`)
 
@@ -60,8 +61,8 @@ dockery:
   session: { ttl_hours: 168, cookie_name: dockery_session, cookie_secure: false }
 ```
 
-Inside the container a separate `config.yaml` (from `docker/rootfs/etc/dockery/`) points paths at `/data/…` and binds to `127.0.0.1:3001`.
+Pass a YAML file or a config directory to `-conf`. Directory files are loaded in filename order. The image uses `/etc/dockery/config.yaml`, stores persistent files under `/data`, and binds to `127.0.0.1:3001`.
 
-## Progress
+Set literal values in the config files. When upgrading a config that uses `${key}` or `${key:default}`, replace the placeholders with their resolved values. A placeholder in the SQLite source or a key or secret file path stops startup before storage is opened.
 
-See [`docs/dockery-design.md`](../../docs/dockery-design.md) §11. In short: M1 + M2 done; M3 mostly done but `PermissionService` handlers are stubs; M4 (GC / key rotation / audit writes) not started.
+Web API requests that bind a body accept up to 1 MiB and return HTTP 413 above that limit. Registry callbacks and manifest uploads enforce their own limits.

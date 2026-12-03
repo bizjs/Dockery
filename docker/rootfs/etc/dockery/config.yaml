@@ -3,16 +3,13 @@
 # (which stays pointed at developer-friendly ports for `make run`).
 server:
   http:
-    # Internal only; nginx fronts us on 5000.
+    # Internal only. Caddy serves the public port on 5000.
     addr: 127.0.0.1:3001
     timeout: 30s
 data:
   database:
     driver: sqlite
     source: file:/data/db/dockery.db?cache=shared&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)
-  # Redis section retained for conf-proto schema compatibility only.
-  redis:
-    addr: ""
 dockery:
   keystore:
     private_path: /data/config/jwt-private.pem
@@ -21,7 +18,7 @@ dockery:
     issuer: dockery-api
     audience: dockery
     ttl_seconds: 300
-    public_url: ""       # leave empty; nginx forwards the request host
+    public_url: ""       # The container entrypoint sets the shared token endpoint.
   admin:
     username: admin
     # MUST be provided via env DOCKERY_ADMIN_PASSWORD on first container boot.
