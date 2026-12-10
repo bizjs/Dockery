@@ -28,9 +28,13 @@ http://:5000 {
 	}
 
 	@internal path /api/internal /api/internal/*
-	@manifest_put {
+	@blob_upload_put {
 		method PUT
-		path_regexp ^/v2/.+/manifests/[^/]+$
+		path_regexp ^/v2/.+/blobs/uploads/[^/]+$
+	}
+	@v2_put {
+		method PUT
+		path /v2/*
 	}
 	@api path /api/* /token /healthz /readyz
 
@@ -42,9 +46,12 @@ http://:5000 {
 
 		request_header X-Real-IP {remote_host}
 
-		# Only manifest writes go through TagGuard. Blob traffic streams
-		# directly to Distribution with its original URI and query string.
-		reverse_proxy @manifest_put 127.0.0.1:3001 {
+		# Blob upload completion streams directly to Distribution; every other
+		# PUT under /v2/* goes through TagGuard (fail-closed against path tricks).
+		reverse_proxy @blob_upload_put 127.0.0.1:5001 {
+			import registry_proxy
+		}
+		reverse_proxy @v2_put 127.0.0.1:3001 {
 			import registry_proxy
 		}
 		reverse_proxy /v2/* 127.0.0.1:5001 {

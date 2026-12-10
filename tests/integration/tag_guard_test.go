@@ -345,3 +345,35 @@ func TestTagGuardRejectsUnverifiableUpstreamDigest(t *testing.T) {
 		assertDockerError(t, api.Send(t, http.MethodPut, manifestPath+tag, []byte(firstManifest), manifestHeaders(credential), 503), "DENIED")
 	}
 }
+
+func TestTagGuardBlocksEncodedPathTricksAndMismatchedDigestPushes(t *testing.T) {
+	firstDigest := manifestDigest([]byte(firstManifest))
+	registry := &manifestRegistry{tags: map[string]string{"1.0.0": firstDigest}}
+	_, api, credential := startProtectedRegistry(t, registry)
+	headers := manifestHeaders(credential)
+
+	// Percent-encoded characters in tag or repo must decode canonically and hit the immutable tag check.
+	denied := api.Send(t, http.MethodPut, manifestPath+"%31.0.0", []byte(secondManifest), headers, http.StatusConflict)
+	assertDockerError(t, denied, "DENIED")
+	deniedRepo := api.Send(t, http.MethodPut, "/v2/org/team/%61pp/manifests/1.0.0", []byte(secondManifest), headers, http.StatusConflict)
+	assertDockerError(t, deniedRepo, "DENIED")
+
+	// Encoded slashes and dot-segments on /v2/* write paths must be rejected, never redirected or bypassed.
+	for _, nonCanonical := range []string{
+		"/v2/org%2Fteam/app/manifests/1.0.0",
+		"/v2/org/team/app/manifests/nested%2F1.0.0",
+		"/v2/org/team/app/manifests%2F1.0.0",
+		"/v2/org/team/app/manifests/dummy/../1.0.0",
+		"/v2/org/team/app/blobs/../../app/manifests/1.0.0",
+	} {
+		api.Send(t, http.MethodPut, nonCanonical, []byte(secondManifest), headers, http.StatusNotFound)
+	}
+
+	// Pushing by digest with ?tag=1.0.0 where reference matches existing digest but body differs must fail DIGEST_INVALID before upstream.
+	mismatch := api.Send(t, http.MethodPut, manifestPath+firstDigest+"?tag=1.0.0", []byte(secondManifest), headers, http.StatusBadRequest)
+	assertDockerError(t, mismatch, "DIGEST_INVALID")
+
+	if _, puts, tags := registry.state(); puts != 0 || tags["1.0.0"] != firstDigest {
+		t.Fatalf("immutable tag 1.0.0 was modified or reached upstream: PUT=%d tags=%v", puts, tags)
+	}
+}

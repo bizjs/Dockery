@@ -60,9 +60,46 @@ func registerRegistryRoutes(e *echo.Echo, svcs *service.Services) {
 		newRepositoryRoute(http.MethodDelete, `^(?P<name>.+)/manifests/(?P<ref>[^/]+)$`, session(svcs.Registry.DeleteManifest)),
 		newRepositoryRoute(http.MethodGet, `^(?P<name>.+)/blobs/(?P<digest>[^/]+)$`, session(svcs.Registry.GetBlob)),
 	))
-	e.Any("/v2/*", matchRepositoryRoutes("",
-		newRepositoryRoute(http.MethodPut, `^(?P<name>.+)/manifests/(?P<reference>[^/]+)$`, svcs.TagGuard.PutManifest),
-	))
+	e.Any("/v2/*", matchV2ManifestPut(svcs.TagGuard.PutManifest))
+}
+
+var v2ManifestPutPattern = regexp.MustCompile(`^(?P<name>.+)/manifests/(?P<reference>[^/]+)$`)
+
+func matchV2ManifestPut(handler echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		request := c.Request()
+		if request.Method != http.MethodPut {
+			return echo.ErrNotFound
+		}
+		escaped, ok := strings.CutPrefix(request.URL.EscapedPath(), "/v2/")
+		if !ok {
+			return echo.ErrNotFound
+		}
+		// Reject encoded slashes so repository/tag boundaries cannot diverge
+		// between TagGuard and upstream Distribution.
+		if strings.Contains(strings.ToLower(escaped), "%2f") {
+			return echo.ErrNotFound
+		}
+		match := v2ManifestPutPattern.FindStringSubmatch(escaped)
+		if match == nil {
+			return echo.ErrNotFound
+		}
+		repo, err := url.PathUnescape(match[1])
+		if err != nil {
+			return echo.ErrNotFound
+		}
+		reference, err := url.PathUnescape(match[2])
+		if err != nil || strings.Contains(reference, "/") {
+			return echo.ErrNotFound
+		}
+		params := c.PathValues()[:0]
+		params = append(params,
+			echo.PathValue{Name: "name", Value: repo},
+			echo.PathValue{Name: "reference", Value: reference},
+		)
+		c.SetPathValues(params)
+		return handler(c)
+	}
 }
 
 type repositoryRoute struct {

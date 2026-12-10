@@ -22,7 +22,12 @@ import (
 
 const maxManifestBytes int64 = 16 << 20
 
-var digestReferencePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*:[A-Za-z0-9=_-]+$`)
+var (
+	digestReferencePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_+.-]*:[A-Za-z0-9=_-]+$`)
+	sha256DigestPattern    = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	ociRepositoryPattern   = regexp.MustCompile(`^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*$`)
+	ociTagPattern          = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
 
 var hopByHopHeaders = map[string]struct{}{
 	"Connection":          {},
@@ -75,22 +80,29 @@ func (s *TagGuardService) PutManifest(ctx *echo.Context) error {
 	}
 	defer leave()
 
-	if !policy.PreventTagOverwrite {
-		return s.proxyPut(ctx, ctx.Request().Body, ctx.Request().ContentLength)
-	}
-
 	repo := ctx.Param("name")
 	reference := ctx.Param("reference")
-	if repo == "" || reference == "" {
+	if !ociRepositoryPattern.MatchString(repo) || reference == "" {
 		return s.writeRegistryError(ctx, http.StatusBadRequest, "NAME_INVALID",
 			"invalid repository or manifest reference", nil)
 	}
+
+	if !policy.PreventTagOverwrite {
+		return s.proxyPut(ctx, repo, reference, ctx.Request().Body, ctx.Request().ContentLength)
+	}
+
+	isDigestRef := digestReferencePattern.MatchString(reference)
+	if isDigestRef && !sha256DigestPattern.MatchString(reference) {
+		return s.writeRegistryError(ctx, http.StatusBadRequest, "DIGEST_INVALID",
+			"invalid manifest digest", nil)
+	}
+
 	targetTags := append([]string(nil), ctx.Request().URL.Query()["tag"]...)
-	if !digestReferencePattern.MatchString(reference) {
+	if !isDigestRef {
 		targetTags = append(targetTags, reference)
 	}
 	for _, tag := range targetTags {
-		if tag == "" || strings.Contains(tag, "/") {
+		if !ociTagPattern.MatchString(tag) {
 			return s.writeRegistryError(ctx, http.StatusBadRequest, "TAG_INVALID", "invalid manifest tag", nil)
 		}
 	}
@@ -101,7 +113,7 @@ func (s *TagGuardService) PutManifest(ctx *echo.Context) error {
 		}
 	}
 	if len(protectedTags) == 0 {
-		return s.proxyPut(ctx, ctx.Request().Body, ctx.Request().ContentLength)
+		return s.proxyPut(ctx, repo, reference, ctx.Request().Body, ctx.Request().ContentLength)
 	}
 
 	rawToken, ok := biz.ParseBearerToken(ctx.Request().Header.Get("Authorization"))
@@ -124,11 +136,13 @@ func (s *TagGuardService) PutManifest(ctx *echo.Context) error {
 		return s.writeRegistryError(ctx, http.StatusRequestEntityTooLarge, "MANIFEST_INVALID", "manifest exceeds 16 MiB limit", nil)
 	}
 
-	attemptedDigest := reference
-	if !digestReferencePattern.MatchString(reference) {
-		sum := sha256.Sum256(body)
-		attemptedDigest = "sha256:" + hex.EncodeToString(sum[:])
+	sum := sha256.Sum256(body)
+	computedDigest := "sha256:" + hex.EncodeToString(sum[:])
+	if isDigestRef && computedDigest != reference {
+		return s.writeRegistryError(ctx, http.StatusBadRequest, "DIGEST_INVALID",
+			"provided digest did not match uploaded content", nil)
 	}
+	attemptedDigest := computedDigest
 
 	lockKeys := make([]string, 0, len(protectedTags))
 	for _, tag := range protectedTags {
@@ -173,7 +187,7 @@ func (s *TagGuardService) PutManifest(ctx *echo.Context) error {
 		}
 	}
 
-	return s.proxyPut(ctx, io.NopCloser(bytes.NewReader(body)), int64(len(body)))
+	return s.proxyPut(ctx, repo, reference, io.NopCloser(bytes.NewReader(body)), int64(len(body)))
 }
 
 func (s *TagGuardService) currentTagDigest(ctx *echo.Context, repo, tag string) (string, int, string, error) {
@@ -213,8 +227,11 @@ func (s *TagGuardService) currentTagDigest(ctx *echo.Context, repo, tag string) 
 	return digest, resp.StatusCode, "", nil
 }
 
-func (s *TagGuardService) proxyPut(ctx *echo.Context, body io.ReadCloser, contentLength int64) error {
-	endpoint := s.upstream + ctx.Request().URL.RequestURI()
+func (s *TagGuardService) proxyPut(ctx *echo.Context, repo, reference string, body io.ReadCloser, contentLength int64) error {
+	endpoint := s.upstream + "/v2/" + repo + "/manifests/" + url.PathEscape(reference)
+	if rawQuery := ctx.Request().URL.RawQuery; rawQuery != "" {
+		endpoint += "?" + rawQuery
+	}
 	req, err := http.NewRequestWithContext(ctx.Request().Context(), http.MethodPut, endpoint, body)
 	if err != nil {
 		return s.writeRegistryError(ctx, http.StatusBadGateway, "DENIED", "cannot proxy manifest", nil)

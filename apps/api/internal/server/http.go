@@ -137,10 +137,17 @@ func requestTimeout(timeout time.Duration) echo.MiddlewareFunc {
 
 func redirectCanonicalPath(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		requestURL := c.Request().URL
+		request := c.Request()
+		requestURL := request.URL
 		cleaned := path.Clean("/" + strings.TrimPrefix(requestURL.Path, "/"))
 		if cleaned == requestURL.Path {
 			return next(c)
+		}
+		// Never redirect non-safe methods on /v2/*; reject dot-segments and
+		// duplicate slashes directly so write paths stay canonical.
+		if request.Method != http.MethodGet && request.Method != http.MethodHead &&
+			(strings.HasPrefix(requestURL.Path, "/v2/") || strings.HasPrefix(cleaned, "/v2/")) {
+			return echo.ErrNotFound
 		}
 		target := *requestURL
 		target.Path = cleaned
