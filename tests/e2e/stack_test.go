@@ -19,6 +19,7 @@ import (
 )
 
 const repo = "org/team/app"
+const multiArchRepo = "org/team/multiarch"
 
 type dockerCLI struct {
 	env []string
@@ -114,7 +115,7 @@ func TestDockeryStack(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test")
 		cmd.Env = append(os.Environ(), "DOCKERY_E2E_URL="+baseURL, "DOCKERY_TEST_ADMIN_PASSWORD="+testkit.AdminPassword,
-			"DOCKERY_TEST_REPOSITORY="+repo, "DOCKERY_TEST_USER_PASSWORD="+testkit.UserPassword)
+			"DOCKERY_TEST_REPOSITORY="+repo, "DOCKERY_TEST_MULTIARCH_REPOSITORY="+multiArchRepo, "DOCKERY_TEST_USER_PASSWORD="+testkit.UserPassword)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("Playwright: %v\n%s", err, out)
@@ -264,6 +265,9 @@ func testRegistry(t *testing.T, docker, adminCLI dockerCLI, admin testkit.Client
 	// mismatched digest PUTs cannot bypass TagGuard to overwrite tag 1.0.0.
 	verifyCaddyTagGuardBypassesBlocked(t, admin, digest)
 
+	// Seed a real multi-arch OCI Image Index (linux/amd64 + linux/arm64) in Distribution for browser verification.
+	seedMultiArchIndex(t, admin, admin.BaseURL)
+
 	reader := testkit.CreateUser(t, admin, "cli-reader", "view")
 	admin.Send(t, "POST", fmt.Sprintf("/api/users/%d/permissions", reader.ID), map[string][]string{"repo_patterns": {repo}}, nil, 200)
 	readerCLI := docker.isolated(t, endpoint)
@@ -340,4 +344,67 @@ func verifyCaddyTagGuardBypassesBlocked(t *testing.T, admin testkit.Client, orig
 	if current != originalDigest {
 		t.Fatalf("tag 1.0.0 digest changed after bypass attempts: got %q, want %q", current, originalDigest)
 	}
+}
+
+func seedMultiArchIndex(t *testing.T, admin testkit.Client, baseURL string) {
+	t.Helper()
+	headers := blobUploadHeaders(t, admin, multiArchRepo)
+	authOnly := http.Header{"Authorization": headers.Values("Authorization")}
+
+	uploadBlob := func(content []byte) string {
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(content))
+		started := admin.Send(t, http.MethodPost, "/v2/"+multiArchRepo+"/blobs/uploads/", nil, headers, http.StatusAccepted)
+		loc := registryLocation(t, baseURL, started)
+		parsed, err := url.ParseRequestURI(loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := parsed.Query()
+		q.Set("digest", digest)
+		parsed.RawQuery = q.Encode()
+		admin.Send(t, http.MethodPut, parsed.RequestURI(), content, headers, http.StatusCreated)
+		return digest
+	}
+
+	layerAmd64 := []byte("multiarch-layer-amd64-payload")
+	layerArm64 := []byte("multiarch-layer-arm64-payload-extended")
+	cfgAmd64 := []byte(`{"created":"2026-06-01T10:00:00Z","architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":[]}}`)
+	cfgArm64 := []byte(`{"created":"2026-06-02T10:00:00Z","architecture":"arm64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":[]}}`)
+
+	layerAmd64Digest := uploadBlob(layerAmd64)
+	layerArm64Digest := uploadBlob(layerArm64)
+	cfgAmd64Digest := uploadBlob(cfgAmd64)
+	cfgArm64Digest := uploadBlob(cfgArm64)
+
+	putChildManifest := func(cfgDigest string, cfgSize int, layerDigest string, layerSize int) (string, int) {
+		raw := []byte(fmt.Sprintf(
+			`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","digest":%q,"size":%d}]}`,
+			cfgDigest, cfgSize, layerDigest, layerSize,
+		))
+		digest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+		h := authOnly.Clone()
+		h.Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+		admin.Send(t, http.MethodPut, "/v2/"+multiArchRepo+"/manifests/"+digest, raw, h, http.StatusCreated)
+		return digest, len(raw)
+	}
+
+	amd64ManifestDigest, amd64ManifestSize := putChildManifest(cfgAmd64Digest, len(cfgAmd64), layerAmd64Digest, len(layerAmd64))
+	arm64ManifestDigest, arm64ManifestSize := putChildManifest(cfgArm64Digest, len(cfgArm64), layerArm64Digest, len(layerArm64))
+
+	indexRaw := []byte(fmt.Sprintf(
+		`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":%q,"size":%d,"platform":{"os":"linux","architecture":"amd64"}},{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":%q,"size":%d,"platform":{"os":"linux","architecture":"arm64"}}]}`,
+		amd64ManifestDigest, amd64ManifestSize, arm64ManifestDigest, arm64ManifestSize,
+	))
+	indexHeaders := authOnly.Clone()
+	indexHeaders.Set("Content-Type", "application/vnd.oci.image.index.v1+json")
+	admin.Send(t, http.MethodPut, "/v2/"+multiArchRepo+"/manifests/v1.0.0", indexRaw, indexHeaders, http.StatusCreated)
+
+	testkit.Await(t, 20*time.Second, "multi-arch repository in catalog cache", func() bool {
+		for _, item := range testkit.Catalog(t, admin) {
+			if item.Repo == multiArchRepo && item.TagCount == 1 && item.Tag == "v1.0.0" {
+				return true
+			}
+		}
+		return false
+	})
 }
