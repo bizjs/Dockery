@@ -1,13 +1,24 @@
 name: CI
 
-# Validates every PR and every push to main/dev. The release workflow
+# Validates PRs targeting main and pushes to main. The release workflow
 # (build-and-push.yml) only fires on tags, so this is the gate that
 # actually runs tests/lint/build before code reaches main.
 
 on:
   pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.github/workflows/build-and-push.yml'
   push:
-    branches: [main, dev]
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - '.github/workflows/build-and-push.yml'
 
 # Cancel superseded runs on the same ref (e.g. rapid pushes to a PR).
 concurrency:
@@ -18,8 +29,75 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: detect changed scopes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web_ui: ${{ steps.filter.outputs.web_ui }}
+      api: ${{ steps.filter.outputs.api }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+
+          # Initial commit / force push with zero SHA: run everything.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "web_ui=true" >> "$GITHUB_OUTPUT"
+            echo "api=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FILES=$(git diff --name-only "$BASE" HEAD)
+          echo "Changed files:"
+          echo "$FILES"
+
+          web_ui=false
+          api=false
+          e2e=false
+
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            case "$f" in
+              apps/web-ui/*)
+                web_ui=true
+                e2e=true
+                ;;
+              apps/api/*|tests/integration/*|tests/testkit/*|tests/go.mod|tests/go.sum)
+                api=true
+                e2e=true
+                ;;
+              docker/*|tests/e2e/*|Makefile)
+                e2e=true
+                ;;
+              .github/workflows/ci.yml)
+                web_ui=true
+                api=true
+                e2e=true
+                ;;
+            esac
+          done <<< "$FILES"
+
+          echo "web_ui=$web_ui" >> "$GITHUB_OUTPUT"
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+
   web-ui:
     name: web-ui · lint / test / build
+    needs: changes
+    if: needs.changes.outputs.web_ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -50,6 +128,8 @@ jobs:
 
   api:
     name: api · build / vet / test
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -109,6 +189,12 @@ jobs:
 
   e2e:
     name: Dockery image · Docker CLI / Chromium
+    needs: [changes, web-ui, api]
+    if: >-
+      always() &&
+      needs.changes.outputs.e2e == 'true' &&
+      (needs.web-ui.result == 'success' || needs.web-ui.result == 'skipped') &&
+      (needs.api.result == 'success' || needs.api.result == 'skipped')
     # Playwright 1.60.0 supports Chromium on Ubuntu 24.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
