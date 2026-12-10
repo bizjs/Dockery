@@ -2,6 +2,19 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.1] - 2026-12-10
+
+### 修复
+
+- **ui**: redirect to login on mid-session 401 and preserve query string
+- **ui**: restore shadcn cn utility and replace undefined theme tokens
+- **registry**: populate tag detail digest and deduplicate shared-digest deletes
+- **gc**: preserve untagged manifest revisions when pruning empty repos
+- **registry**: cap upstream proxy and metadata response size at 16 MiB
+- **data**: use single SQLite connection without shared cache
+- **registry**: harden TagGuard path routing and digest verification
+
+
 ## [0.11.0] - 2026-12-03
 
 ### 修复
