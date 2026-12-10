@@ -42,13 +42,13 @@ export function ErrorPage({
           <div className="flex gap-2">
             {onRetry && (
               <Button onClick={onRetry} variant="default" className="flex-1">
-                <RefreshCw className="h-4 w-4 mr-2" />
+                <RefreshCw className="h-4 w-4" />
                 {t('common.retry')}
               </Button>
             )}
             {onGoHome && (
               <Button onClick={onGoHome} variant="outline" className="flex-1">
-                <Home className="h-4 w-4 mr-2" />
+                <Home className="h-4 w-4" />
                 {t('errorPage.home')}
               </Button>
             )}

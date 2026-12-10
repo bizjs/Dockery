@@ -107,12 +107,12 @@ export default function MaintenancePage() {
             <Button onClick={() => vm.openConfirm()} disabled={s.running} variant="destructive">
               {s.running ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   {t('maintenance.running')}
                 </>
               ) : (
                 <>
-                  <Trash2 className="h-4 w-4 mr-2" />
+                  <Trash2 className="h-4 w-4" />
                   {t('maintenance.run')}
                 </>
               )}

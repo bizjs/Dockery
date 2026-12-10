@@ -38,12 +38,12 @@ export function TagTable({
   const { t } = useTranslation();
   const getSortIcon = (field: SortField) => {
     if (sortField !== field) {
-      return <ArrowUpDown className="ml-2 h-4 w-4" />
+      return <ArrowUpDown className="h-4 w-4" />
     }
     return sortDirection === 'asc' ? (
-      <ArrowUp className="ml-2 h-4 w-4" />
+      <ArrowUp className="h-4 w-4" />
     ) : (
-      <ArrowDown className="ml-2 h-4 w-4" />
+      <ArrowDown className="h-4 w-4" />
     )
   }
 

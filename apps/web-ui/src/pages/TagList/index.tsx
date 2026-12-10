@@ -86,7 +86,7 @@ export default function TagList() {
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={handleBack}>
-          <ChevronLeft className="h-4 w-4 mr-1" />
+          <ChevronLeft className="h-4 w-4" />
           {t('common.back')}
         </Button>
         <div className="flex-1">
@@ -143,7 +143,7 @@ export default function TagList() {
             onClick={() => vm.openBulkDeleteDialog()}
             className="h-8"
           >
-            <Trash2 className="h-4 w-4 mr-1" />
+            <Trash2 className="h-4 w-4" />
             {t('tags.bulkDelete', { count: snapshot.selectedTags.length })}
           </Button>
         </div>

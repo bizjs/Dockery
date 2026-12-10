@@ -87,7 +87,7 @@ export default function UsersPage() {
           </p>
         </div>
         <Button onClick={() => vm.openCreate()}>
-          <Plus className="h-4 w-4 mr-2" />
+          <Plus className="h-4 w-4" />
           {t('users.createTitle')}
         </Button>
       </div>

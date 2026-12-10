@@ -100,11 +100,11 @@ export default function Catalog() {
   const currentPage = Math.min(snapshot.page, pageCount - 1);
 
   const sortIcon = (field: SortField) => {
-    if (snapshot.sort !== field) return <ArrowUpDown className="ml-2 h-4 w-4" />;
+    if (snapshot.sort !== field) return <ArrowUpDown className="h-4 w-4" />;
     return snapshot.sortDirection === 'asc' ? (
-      <ArrowUp className="ml-2 h-4 w-4" />
+      <ArrowUp className="h-4 w-4" />
     ) : (
-      <ArrowDown className="ml-2 h-4 w-4" />
+      <ArrowDown className="h-4 w-4" />
     );
   };
 

@@ -102,37 +102,37 @@ export function UserMenu() {
             <>
               <DropdownMenuItem asChild>
                 <Link to="/admin/users" className="cursor-pointer">
-                  <UsersIcon className="h-4 w-4 mr-2" />
+                  <UsersIcon className="h-4 w-4" />
                   {t('userMenu.manageUsers')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/settings" className="cursor-pointer">
-                  <Settings className="h-4 w-4 mr-2" />
+                  <Settings className="h-4 w-4" />
                   {t('userMenu.settings')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/maintenance" className="cursor-pointer">
-                  <Wrench className="h-4 w-4 mr-2" />
+                  <Wrench className="h-4 w-4" />
                   {t('userMenu.maintenance')}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/admin/audit" className="cursor-pointer">
-                  <ScrollText className="h-4 w-4 mr-2" />
+                  <ScrollText className="h-4 w-4" />
                   {t('userMenu.auditLog')}
                 </Link>
               </DropdownMenuItem>
             </>
           )}
           <DropdownMenuItem onSelect={openPwDialog}>
-            <Key className="h-4 w-4 mr-2" />
+            <Key className="h-4 w-4" />
             {t('userMenu.password.title')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={doLogout}>
-            <LogOut className="h-4 w-4 mr-2" />
+            <LogOut className="h-4 w-4" />
             {t('userMenu.signOut')}
           </DropdownMenuItem>
         </DropdownMenuContent>
