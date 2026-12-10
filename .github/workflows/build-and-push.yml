@@ -1,4 +1,5 @@
 name: Build and Push to GHCR
+run-name: "Build and Push to GHCR (${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.tag) || github.ref_name }})"
 
 # Two ways to ship a release:
 #
