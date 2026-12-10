@@ -56,7 +56,7 @@ test('an administrator can grant access and a reader can manage their session an
   await expect(readerRow).toHaveCount(0);
 });
 
-test('deleting a tag updates its catalog row', async ({ page }) => {
+test('viewing tag digests and bulk-deleting shared-digest tags updates the catalog row', async ({ page }) => {
   await signIn(page, 'admin', adminPassword);
   const image = page.getByRole('link', { name: repo });
   const entry = page.getByRole('row').filter({ has: image });
@@ -64,17 +64,28 @@ test('deleting a tag updates its catalog row', async ({ page }) => {
   await search.fill('no-such-image');
   await expect(page.getByText('No images match your search.')).toBeVisible();
   await search.fill('');
-  await expect(entry.getByRole('cell', { name: '2', exact: true })).toBeVisible();
+  await expect(entry.getByRole('cell', { name: '3', exact: true })).toBeVisible();
   await image.click();
-  await expect(page.getByText('2 tags available')).toBeVisible();
+  await expect(page.getByText('3 tags available')).toBeVisible();
+
   const newest = page.getByRole('row').filter({ has: page.getByRole('cell', { name: '2.0.0', exact: true }) });
+  const alias = page.getByRole('row').filter({ has: page.getByRole('cell', { name: '2.0.0-alias', exact: true }) });
+  await expect(newest.getByRole('cell', { name: /^sha256:[a-f0-9]{64}$/ })).toBeVisible();
+  await expect(alias.getByRole('cell', { name: /^sha256:[a-f0-9]{64}$/ })).toBeVisible();
+
   await newest.getByRole('button', { name: 'Details' }).click();
   const details = page.getByRole('dialog', { name: `Tag details: ${repo}:2.0.0` });
   await expect(details.getByText('Pull command', { exact: true })).toBeVisible();
+  await expect(details.locator('code', { hasText: /^sha256:[a-f0-9]{64}$/ }).first()).toBeVisible();
   await page.keyboard.press('Escape');
-  await newest.getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+
+  await page.getByRole('checkbox', { name: 'Select tag 2.0.0', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Select tag 2.0.0-alias', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete 2 tags', exact: true }).click();
+  await page.getByRole('alertdialog', { name: 'Delete 2 tags?' }).getByRole('button', { name: 'Delete 2 tags', exact: true }).click();
+  await expect(page.getByText('Deleted 2 tags.')).toBeVisible();
   await expect(page.getByText('1 tag available')).toBeVisible();
+
   await page.goto('/');
   await expect(entry.getByText('1.0.0', { exact: true })).toBeVisible();
   await expect(entry.getByRole('cell', { name: '1', exact: true })).toBeVisible();

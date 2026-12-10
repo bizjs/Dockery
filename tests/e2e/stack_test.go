@@ -100,7 +100,7 @@ func TestDockeryStack(t *testing.T) {
 	endpoint := dockerEndpoint(t, docker)
 	adminCLI := docker.isolated(t, endpoint)
 	t.Cleanup(func() {
-		for _, tag := range []string{"1.0.0", "2.0.0", "view-denied"} {
+		for _, tag := range []string{"1.0.0", "2.0.0", "2.0.0-alias", "view-denied"} {
 			_, _ = docker.run(t, "", "image", "rm", address+"/"+repo+":"+tag)
 		}
 	})
@@ -232,14 +232,16 @@ func waitForStack(t *testing.T, baseURL string) {
 func testRegistry(t *testing.T, docker, adminCLI dockerCLI, admin testkit.Client, address, endpoint string) {
 	t.Helper()
 	ref := address + "/" + repo
-	first, second, deniedRef := ref+":1.0.0", ref+":2.0.0", ref+":view-denied"
+	first, second, secondAlias, deniedRef := ref+":1.0.0", ref+":2.0.0", ref+":2.0.0-alias", ref+":view-denied"
 	adminCLI.must(t, testkit.AdminPassword+"\n", "login", address, "--username", "admin", "--password-stdin")
 	buildImage(t, docker, first, "fixture version 1\n")
 	buildImage(t, docker, second, "fixture version 2\n")
+	docker.must(t, "", "tag", second, secondAlias)
 	adminCLI.must(t, "", "push", first)
 	adminCLI.must(t, "", "push", second)
-	waitForCatalog(t, admin, "two published tags", func(item testkit.CatalogItem) bool {
-		return item.TagCount == 2 && item.Tag == "2.0.0"
+	adminCLI.must(t, "", "push", secondAlias)
+	waitForCatalog(t, admin, "three published tags", func(item testkit.CatalogItem) bool {
+		return item.TagCount == 3 && item.Tag == "2.0.0"
 	})
 
 	base := "/api/registry/" + repo + "/manifests/"
@@ -257,6 +259,10 @@ func testRegistry(t *testing.T, docker, adminCLI dockerCLI, admin testkit.Client
 		t.Fatalf("TagGuard allowed replacing an existing tag: %s", out)
 	}
 	testkit.RequireContains(t, strings.ToLower(out), "tag is immutable")
+
+	// Verify through Caddy that encoded tags, encoded slashes, dot-segments, and
+	// mismatched digest PUTs cannot bypass TagGuard to overwrite tag 1.0.0.
+	verifyCaddyTagGuardBypassesBlocked(t, admin, digest)
 
 	reader := testkit.CreateUser(t, admin, "cli-reader", "view")
 	admin.Send(t, "POST", fmt.Sprintf("/api/users/%d/permissions", reader.ID), map[string][]string{"repo_patterns": {repo}}, nil, 200)
@@ -304,4 +310,34 @@ func registrySecret(t *testing.T, docker dockerCLI, container string) string {
 		t.Fatal("expected a generated 64-character registry HTTP secret")
 	}
 	return secret
+}
+
+func verifyCaddyTagGuardBypassesBlocked(t *testing.T, admin testkit.Client, originalDigest string) {
+	t.Helper()
+	pushHeaders := blobUploadHeaders(t, admin, repo)
+	pushHeaders.Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+	replacement := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`)
+
+	// Percent-encoded characters in tag or repository must still hit TagGuard's immutable check (409).
+	admin.Send(t, http.MethodPut, "/v2/"+repo+"/manifests/%31.0.0", replacement, pushHeaders, http.StatusConflict)
+	admin.Send(t, http.MethodPut, "/v2/org/team/%61pp/manifests/1.0.0", replacement, pushHeaders, http.StatusConflict)
+
+	// Dot-segments and encoded slashes on PUT /v2/* must be routed by Caddy to TagGuard and rejected (404), never reaching Distribution.
+	for _, trickPath := range []string{
+		"/v2/" + repo + "/manifests/dummy/../1.0.0",
+		"/v2/" + repo + "/blobs/../../app/manifests/1.0.0",
+		"/v2/org%2Fteam/app/manifests/1.0.0",
+		"/v2/" + repo + "/manifests%2F1.0.0",
+	} {
+		admin.Send(t, http.MethodPut, trickPath, replacement, pushHeaders, http.StatusNotFound)
+	}
+
+	// Mismatched body against existing digest with ?tag=1.0.0 must be rejected with 400 DIGEST_INVALID.
+	admin.Send(t, http.MethodPut, "/v2/"+repo+"/manifests/"+originalDigest+"?tag=1.0.0", replacement, pushHeaders, http.StatusBadRequest)
+
+	// Confirm tag 1.0.0 still resolves to originalDigest in Distribution.
+	current := admin.Send(t, http.MethodGet, "/api/registry/"+repo+"/manifests/1.0.0", nil, nil, http.StatusOK).Header.Get("Docker-Content-Digest")
+	if current != originalDigest {
+		t.Fatalf("tag 1.0.0 digest changed after bypass attempts: got %q, want %q", current, originalDigest)
+	}
 }
