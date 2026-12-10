@@ -22,7 +22,8 @@ var ProviderSet = wire.NewSet(NewData, ProvideEntClient, NewUserRepo, NewPermiss
 
 // Data wraps shared data-layer resources.
 type Data struct {
-	db *ent.Client
+	db    *ent.Client
+	sqlDB *sql.DB
 }
 
 // DB returns the ent client.
@@ -48,6 +49,11 @@ func NewData(c *conf.Data, logger *slog.Logger) (*Data, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("open %s: %w", c.Database.Driver, err)
 	}
+	// Serialize access through a single connection so SQLite connections never
+	// contend on the single writer lock or lose per-connection pragma state.
+	stdDB.SetMaxOpenConns(1)
+	stdDB.SetMaxIdleConns(1)
+	stdDB.SetConnMaxLifetime(0)
 
 	drv := entsql.OpenDB(dialect.SQLite, stdDB)
 	client := ent.NewClient(ent.Driver(drv))
@@ -60,7 +66,7 @@ func NewData(c *conf.Data, logger *slog.Logger) (*Data, func(), error) {
 	}
 	helper.Info("ent client ready", "driver", c.Database.Driver)
 
-	d := &Data{db: client}
+	d := &Data{db: client, sqlDB: stdDB}
 	cleanup := func() {
 		helper.Info("closing ent client")
 		_ = client.Close()

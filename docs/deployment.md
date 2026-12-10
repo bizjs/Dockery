@@ -134,7 +134,7 @@ services:
 | `server.http.addr` | string | `127.0.0.1:3001` | 容器内监听地址(Caddy 代理到这里) |
 | `server.http.timeout` | duration | `5s` | HTTP handler 超时 |
 | `data.database.driver` | string | `sqlite` | 目前只支持 sqlite(modernc) |
-| `data.database.source` | string | 容器: `file:/data/db/dockery.db?cache=shared&_pragma=...` | DSN;pragma 里 WAL 日志模式 + 外键约束必须保留 |
+| `data.database.source` | string | 容器: `file:/data/db/dockery.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)` | DSN;pragma 里 WAL 日志模式 + 外键约束 + busy_timeout 建议保留 |
 | `dockery.keystore.private_path` | string | `/data/config/jwt-private.pem` | Ed25519 私钥路径,单一真源 |
 | `dockery.keystore.jwks_path` | string | `/data/config/jwt-jwks.json` | registry 验签用的 JWKS(由私钥每次启动派生) |
 | `dockery.token.issuer` | string | `dockery-api` | **必须**等于 registry `auth.token.issuer` |

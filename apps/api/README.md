@@ -53,7 +53,7 @@ server:
 data:
   database:
     driver: sqlite
-    source: file:./data/dockery.db?cache=shared&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)
+    source: file:./data/dockery.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)
 dockery:
   keystore: { private_path: ./data/jwt-private.pem, jwks_path: ./data/jwt-jwks.json }
   token: { issuer: dockery-api, audience: dockery, ttl_seconds: 300 }
