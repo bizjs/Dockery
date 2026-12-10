@@ -113,12 +113,12 @@ func requestID(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 func clientIP(r *http.Request) string {
+	if realIP := strings.TrimSpace(r.Header.Get(echo.HeaderXRealIP)); realIP != "" {
+		return realIP
+	}
 	if forwarded := r.Header.Get(echo.HeaderXForwardedFor); forwarded != "" {
 		first, _, _ := strings.Cut(forwarded, ",")
 		return strings.TrimSpace(first)
-	}
-	if realIP := r.Header.Get(echo.HeaderXRealIP); realIP != "" {
-		return strings.TrimSpace(realIP)
 	}
 	return echo.ExtractIPDirect()(r)
 }
