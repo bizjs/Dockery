@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+// MaxResponseBytes caps upstream registry JSON responses (catalog pages,
+// tag lists, manifests, and config blobs) so an accidental layer digest or
+// oversized config blob cannot exhaust process memory.
+const MaxResponseBytes int64 = 16 << 20
+
+// ErrResponseTooLarge reports that an upstream registry response exceeded
+// MaxResponseBytes.
+var ErrResponseTooLarge = fmt.Errorf("upstream registry response exceeds %d MiB limit", MaxResponseBytes>>20)
+
 // Client is a thin authenticated HTTP client for the upstream registry.
 // Every call mints a short-lived JWT scoped to the exact repository it
 // touches so revocation is cheap (TTL expiry) and the registry's audit
@@ -191,9 +200,15 @@ func (c *Client) do(ctx context.Context, path, accept string, access []Access) (
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	if resp.ContentLength > MaxResponseBytes {
+		return nil, nil, fmt.Errorf("upstream %s: %w", path, ErrResponseTooLarge)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
 		return nil, nil, err
+	}
+	if int64(len(body)) > MaxResponseBytes {
+		return nil, nil, fmt.Errorf("upstream %s: %w", path, ErrResponseTooLarge)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, fmt.Errorf("upstream %s → %d: %s", path, resp.StatusCode, truncate(body))

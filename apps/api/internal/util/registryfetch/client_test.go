@@ -1,6 +1,41 @@
 package registryfetch
 
-import "testing"
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+)
+
+type stubIssuer struct{}
+
+func (stubIssuer) IssueRegistryToken(string, []Access) (string, error) { return "test-token", nil }
+
+func TestClientRejectsOversizedUpstreamResponses(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/team/app/blobs/sha256:contentlength":
+			w.Header().Set("Content-Length", strconv.FormatInt(MaxResponseBytes+1, 10))
+			w.WriteHeader(http.StatusOK)
+		case "/v2/team/app/blobs/sha256:chunked":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte{'a'}, int(MaxResponseBytes)+1))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	c := New(stubIssuer{}, upstream.URL)
+	for _, digest := range []string{"sha256:contentlength", "sha256:chunked"} {
+		if _, err := c.ConfigBlobRaw(context.Background(), "team/app", digest); !errors.Is(err, ErrResponseTooLarge) {
+			t.Fatalf("ConfigBlobRaw(%s) error = %v, want %v", digest, err, ErrResponseTooLarge)
+		}
+	}
+}
 
 func TestNextCursor(t *testing.T) {
 	cases := []struct {

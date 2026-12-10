@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,7 +96,7 @@ func (s *RegistryService) Catalog(ctx *echo.Context) error {
 	status, body, _, err := s.forward(ctx, http.MethodGet, "/v2/_catalog",
 		biz.RegistryAccess{Type: "registry", Name: "catalog", Actions: []string{"*"}})
 	if err != nil {
-		return httpapi.ErrInternal.WithCause(err)
+		return mapForwardError(err)
 	}
 	if status != http.StatusOK {
 		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
@@ -459,7 +460,7 @@ func (s *RegistryService) Tags(ctx *echo.Context) error {
 		fmt.Sprintf("/v2/%s/tags/list", name),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return httpapi.ErrInternal.WithCause(err)
+		return mapForwardError(err)
 	}
 	if status != http.StatusOK {
 		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
@@ -725,7 +726,7 @@ func (s *RegistryService) GetManifest(ctx *echo.Context) error {
 		fmt.Sprintf("/v2/%s/manifests/%s", name, ref),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return httpapi.ErrInternal.WithCause(err)
+		return mapForwardError(err)
 	}
 	if status != http.StatusOK {
 		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
@@ -852,7 +853,7 @@ func (s *RegistryService) DeleteManifest(ctx *echo.Context) error {
 		fmt.Sprintf("/v2/%s/manifests/%s", name, digest),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"delete"}})
 	if err != nil {
-		return httpapi.ErrInternal.WithCause(err)
+		return mapForwardError(err)
 	}
 	if status != http.StatusAccepted && status != http.StatusOK {
 		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
@@ -885,7 +886,7 @@ func (s *RegistryService) GetBlob(ctx *echo.Context) error {
 		fmt.Sprintf("/v2/%s/blobs/%s", name, digest),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"pull"}})
 	if err != nil {
-		return httpapi.ErrInternal.WithCause(err)
+		return mapForwardError(err)
 	}
 	if status != http.StatusOK {
 		return httpapi.NewError(status, 50000, fmt.Sprintf("upstream: %s", trimBody(body)))
@@ -970,8 +971,24 @@ func (s *RegistryService) forward(
 		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, body, resp.Header, err
+	if resp.ContentLength > registryfetch.MaxResponseBytes {
+		return 0, nil, nil, registryfetch.ErrResponseTooLarge
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, registryfetch.MaxResponseBytes+1))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if int64(len(body)) > registryfetch.MaxResponseBytes {
+		return 0, nil, nil, registryfetch.ErrResponseTooLarge
+	}
+	return resp.StatusCode, body, resp.Header, nil
+}
+
+func mapForwardError(err error) error {
+	if errors.Is(err, registryfetch.ErrResponseTooLarge) {
+		return httpapi.NewError(http.StatusRequestEntityTooLarge, 41300, err.Error())
+	}
+	return httpapi.ErrInternal.WithCause(err)
 }
 
 // resolveDigest issues a HEAD against /v2/<name>/manifests/<tag> to

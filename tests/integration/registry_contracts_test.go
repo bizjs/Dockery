@@ -289,3 +289,17 @@ func TestOverviewPaginationBoundsForBothAuthorizationPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryProxyRejectsOversizedUpstreamResponses(t *testing.T) {
+	const limit = 16 << 20
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bytes.Repeat([]byte{'x'}, limit+1))
+	}))
+	t.Cleanup(upstream.Close)
+
+	_, admin := startAPI(t, upstream.URL)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+	resp := admin.Send(t, http.MethodGet, "/api/registry/org/team/app/blobs/sha256:oversized", nil, nil, http.StatusRequestEntityTooLarge)
+	assertBusinessError(t, resp, 41300)
+}
