@@ -68,7 +68,7 @@ export default function SettingsPage() {
                 </span>
                 {!exclusionsError && (
                   <Button size="sm" variant="outline" onClick={() => vm.reload()} disabled={s.loading || s.saving}>
-                    <RefreshCw className="mr-2 h-4 w-4" />
+                    <RefreshCw className="h-4 w-4" />
                     {t('settings.reloadPolicy')}
                   </Button>
                 )}
@@ -84,26 +84,26 @@ export default function SettingsPage() {
                       ? t(enabled ? 'settings.enabled' : 'settings.disabled')
                       : t('settings.policyUnavailable')}
                 </p>
-                {policy && !s.loading && (
-                  <>
-                    <p className="text-sm text-muted-foreground">
-                      {enabled
-                        ? policy.overwrite_exclusions.length
-                          ? t('settings.enabledWithExceptions', { tags: savedExclusions })
-                          : t('settings.enabledWithoutExceptions')
-                        : t('settings.disabledDescription')}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {policy.version === 0
-                        ? t('settings.defaultVersion')
-                        : t('settings.updated', {
-                            date: new Date(policy.updated_at * 1000).toLocaleString(i18n.resolvedLanguage),
-                            actor: policy.updated_by,
-                            version: policy.version,
-                          })}
-                    </p>
-                  </>
-                )}
+                <p className="text-sm text-muted-foreground min-h-5">
+                  {policy && !s.loading
+                    ? enabled
+                      ? policy.overwrite_exclusions.length
+                        ? t('settings.enabledWithExceptions', { tags: savedExclusions })
+                        : t('settings.enabledWithoutExceptions')
+                      : t('settings.disabledDescription')
+                    : '\u00a0'}
+                </p>
+                <p className="text-xs text-muted-foreground min-h-4">
+                  {policy && !s.loading
+                    ? policy.version === 0
+                      ? t('settings.defaultVersion')
+                      : t('settings.updated', {
+                          date: new Date(policy.updated_at * 1000).toLocaleString(i18n.resolvedLanguage),
+                          actor: policy.updated_by,
+                          version: policy.version,
+                        })
+                    : '\u00a0'}
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 {(s.loading || s.saving) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
@@ -139,7 +139,7 @@ export default function SettingsPage() {
                   disabled={exclusionsUnavailable || !exclusionsDirty}
                   onClick={() => vm.requestExclusionsChange()}
                 >
-                  {s.saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {s.saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   {t('settings.saveExceptions')}
                 </Button>
               </div>
