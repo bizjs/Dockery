@@ -75,6 +75,7 @@ func TestRegistryResolvesMultiPlatformAndPartialTagDetails(t *testing.T) {
 			w.Header().Set("Docker-Content-Digest", indexDigest)
 			writeJSON(w, map[string]any{"schemaVersion": 2, "mediaType": indexMediaType, "manifests": index})
 		case "manifests/single", "manifests/" + digestOne:
+			w.Header().Set("Docker-Content-Digest", digestOne)
 			writeJSON(w, manifest(configDigest, 20, 100))
 		case "manifests/" + digestTwo:
 			writeJSON(w, manifest(armConfig, 30, 200))
@@ -115,8 +116,8 @@ func TestRegistryResolvesMultiPlatformAndPartialTagDetails(t *testing.T) {
 		}
 	}
 	type tagDetail struct {
-		ImageName, Tag, Created, Architecture, WorkingDir string
-		Size, Layers                                      int
+		ImageName, Tag, Digest, ID, Created, Architecture, WorkingDir string
+		Size, Layers                                                  int
 		Cmd, Env, ExposedPorts                            []string
 		Labels                                            map[string]string
 		Platforms                                         []descriptor
@@ -136,17 +137,17 @@ func TestRegistryResolvesMultiPlatformAndPartialTagDetails(t *testing.T) {
 		}
 	}
 	multi, single, missing := details[0], details[1], details[2]
-	if multi.Created != armCreated || multi.Size != 379 || len(multi.Platforms) != 4 || multi.Platforms[1].Digest != digestTwo || multi.Platforms[3].Size != 14 {
+	if multi.Digest != indexDigest || multi.ID != "" || multi.Created != armCreated || multi.Size != 379 || len(multi.Platforms) != 4 || multi.Platforms[1].Digest != digestTwo || multi.Platforms[3].Size != 14 {
 		t.Fatalf("unexpected multi-platform tag composition: %+v", multi)
 	}
-	if single.Size != 120 || single.Layers != 1 || single.Architecture != "amd64" || single.WorkingDir != "/app" ||
+	if single.Digest != digestOne || single.ID != configDigest || single.Size != 120 || single.Layers != 1 || single.Architecture != "amd64" || single.WorkingDir != "/app" ||
 		!slices.Equal(single.Cmd, []string{"/bin/example"}) || !slices.Equal(single.Env, []string{"MODE=fixture"}) ||
 		!slices.Equal(single.ExposedPorts, []string{"443/tcp", "8080/tcp"}) || single.Labels["example"] != "fixture" ||
 		len(single.History) != 2 || !single.History[0].EmptyLayer || single.History[0].ID != "" ||
 		single.History[1].ID != digestOne || single.History[1].Size != 100 {
 		t.Fatalf("single-platform config or history changed: %+v", single)
 	}
-	if missing.Size != 0 || missing.Created != "" || len(missing.Platforms) != 0 {
+	if missing.Digest != "" || missing.ID != "" || missing.Size != 0 || missing.Created != "" || len(missing.Platforms) != 0 {
 		t.Fatalf("unavailable tag should have a minimal fallback row: %+v", missing)
 	}
 	notifications(t, f, admin)(notification("indexed-image", "push", repository, indexMediaType))
@@ -288,4 +289,18 @@ func TestOverviewPaginationBoundsForBothAuthorizationPaths(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRegistryProxyRejectsOversizedUpstreamResponses(t *testing.T) {
+	const limit = 16 << 20
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bytes.Repeat([]byte{'x'}, limit+1))
+	}))
+	t.Cleanup(upstream.Close)
+
+	_, admin := startAPI(t, upstream.URL)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+	resp := admin.Send(t, http.MethodGet, "/api/registry/org/team/app/blobs/sha256:oversized", nil, nil, http.StatusRequestEntityTooLarge)
+	assertBusinessError(t, resp, 41300)
 }

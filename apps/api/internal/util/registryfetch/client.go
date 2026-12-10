@@ -2,6 +2,8 @@ package registryfetch
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +12,15 @@ import (
 	"regexp"
 	"time"
 )
+
+// MaxResponseBytes caps upstream registry JSON responses (catalog pages,
+// tag lists, manifests, and config blobs) so an accidental layer digest or
+// oversized config blob cannot exhaust process memory.
+const MaxResponseBytes int64 = 16 << 20
+
+// ErrResponseTooLarge reports that an upstream registry response exceeded
+// MaxResponseBytes.
+var ErrResponseTooLarge = fmt.Errorf("upstream registry response exceeds %d MiB limit", MaxResponseBytes>>20)
 
 // Client is a thin authenticated HTTP client for the upstream registry.
 // Every call mints a short-lived JWT scoped to the exact repository it
@@ -74,13 +85,20 @@ func (c *Client) Tags(ctx context.Context, repo string) ([]string, error) {
 // header so registry hands back the richest format (manifest list or
 // v2) rather than downconverting.
 func (c *Client) Manifest(ctx context.Context, repo, ref string) (*Manifest, error) {
-	body, err := c.get(ctx, repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), ManifestAcceptHeader)
+	body, hdr, err := c.do(ctx, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), ManifestAcceptHeader, []Access{
+		{Type: "repository", Name: repo, Actions: []string{"pull"}},
+	})
 	if err != nil {
 		return nil, err
 	}
 	var m Manifest
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	m.Digest = hdr.Get("Docker-Content-Digest")
+	if m.Digest == "" {
+		sum := sha256.Sum256(body)
+		m.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	}
 	return &m, nil
 }
@@ -191,9 +209,15 @@ func (c *Client) do(ctx context.Context, path, accept string, access []Access) (
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
+	if resp.ContentLength > MaxResponseBytes {
+		return nil, nil, fmt.Errorf("upstream %s: %w", path, ErrResponseTooLarge)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
 		return nil, nil, err
+	}
+	if int64(len(body)) > MaxResponseBytes {
+		return nil, nil, fmt.Errorf("upstream %s: %w", path, ErrResponseTooLarge)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, fmt.Errorf("upstream %s → %d: %s", path, resp.StatusCode, truncate(body))

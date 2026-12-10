@@ -76,7 +76,7 @@ func newFixture(t *testing.T, upstream string) fixture {
 data:
   database:
     driver: sqlite
-    source: file:dockery.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)
+    source: file:dockery.db?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)
 dockery:
   admin:
     username: admin

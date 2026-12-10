@@ -26,7 +26,7 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
   return (
     <div className="flex flex-col min-h-screen bg-background">
       {/* Header */}
-      <header className="bg-header-background text-header-text">
+      <header className="bg-background text-foreground">
         <div className="container mx-auto px-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             {/* Logo and Title */}
@@ -50,13 +50,13 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
       </main>
 
       {/* Compact footer — single row on md+, wraps on narrow screens */}
-      <footer className="bg-footer-background text-footer-text border-t border-border">
+      <footer className="bg-background text-foreground border-t border-border">
         <div className="container mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-footer-neutral-text">{title}</span>
+            <span className="text-muted-foreground">{title}</span>
             <span className="font-mono">v{APP_VERSION}</span>
-            <span className="text-footer-neutral-text">·</span>
-            <span className="text-footer-neutral-text">
+            <span className="text-muted-foreground">·</span>
+            <span className="text-muted-foreground">
               <Trans
                 i18nKey="footer.author"
                 components={{
@@ -65,28 +65,28 @@ export function MainLayout({ title = 'Dockery' }: MainLayoutProps = {}) {
                       href="https://github.com/hstarorg"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="hover:text-footer-text transition-colors"
+                      className="hover:text-foreground transition-colors"
                     />
                   ),
                 }}
               />
             </span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 text-muted-foreground">
             <a
-              href="https://github.com/bizjs/light-registry"
+              href="https://github.com/bizjs/Dockery"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 hover:text-footer-text transition-colors"
+              className="flex items-center gap-1 hover:text-foreground transition-colors"
             >
               <span>GitHub</span>
               <ExternalLink className="h-3 w-3" />
             </a>
             <a
-              href="https://github.com/bizjs/light-registry/blob/main/docs/deployment.md"
+              href="https://github.com/bizjs/Dockery/blob/main/docs/deployment.md"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 hover:text-footer-text transition-colors"
+              className="flex items-center gap-1 hover:text-foreground transition-colors"
             >
               <span>{t('footer.docs')}</span>
               <ExternalLink className="h-3 w-3" />

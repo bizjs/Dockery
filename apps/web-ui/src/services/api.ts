@@ -29,6 +29,18 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function onUnauthorized(handler: () => void): void {
+  unauthorizedHandler = handler;
+}
+
+function isAuthBootstrapOrPasswordCheck(path: string, code: number): boolean {
+  // 40102 is "current password is incorrect" on self-service password change.
+  if (code === 40102) return true;
+  return path === '/api/auth/login' || path === '/api/auth/me';
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) {
@@ -51,7 +63,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     }
   }
   if (!res.ok) {
-    throw new ApiError(res.status, env?.code ?? -1, env?.message ?? res.statusText);
+    const code = env?.code ?? -1;
+    if (res.status === 401 && !isAuthBootstrapOrPasswordCheck(path, code)) {
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(res.status, code, env?.message ?? res.statusText);
   }
   if (!env) {
     return undefined as T;

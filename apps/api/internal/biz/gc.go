@@ -281,9 +281,15 @@ func (r *GCRunner) doRun(ctx context.Context) (string, error) {
 }
 
 // pruneEmptyRepos walks <RegistryRootDir>/docker/registry/v2/repositories
-// and removes any repo whose _manifests/tags/ directory is empty, then
-// cleans up now-empty namespace parents. Returns the repo names
-// (relative to the repositories root) that were removed.
+// and removes any repo that holds neither tags (_manifests/tags/) nor
+// manifest revisions (_manifests/revisions/), then cleans up now-empty
+// namespace parents. Returns the repo names (relative to the repositories
+// root) that were removed.
+//
+// Checking _manifests/revisions in addition to _manifests/tags preserves
+// digest-only repositories when DeleteUntagged is false (where
+// `registry garbage-collect` intentionally leaves untagged manifest
+// revisions intact).
 //
 // Definition of a "repo" directory: any dir that contains a
 // _manifests/ child. This matches distribution's on-disk layout and
@@ -294,7 +300,7 @@ func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
 		return nil, nil
 	}
 	reposRoot := filepath.Join(r.cfg.RegistryRootDir, "docker", "registry", "v2", "repositories")
-	info, err := os.Stat(reposRoot)
+	info, err := os.Lstat(reposRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -314,20 +320,30 @@ func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
 			return nil
 		}
 		manifestsDir := filepath.Join(path, "_manifests")
-		if _, err := os.Stat(manifestsDir); err != nil {
+		mInfo, err := os.Lstat(manifestsDir)
+		if err != nil {
 			if os.IsNotExist(err) {
 				return nil // not a repo, keep walking into sub-namespaces
 			}
 			return err
 		}
-		// It's a repo — check for any tag.
-		tagsDir := filepath.Join(manifestsDir, "tags")
-		entries, err := os.ReadDir(tagsDir)
-		if err != nil && !os.IsNotExist(err) {
+		if !mInfo.IsDir() {
+			return fs.SkipDir
+		}
+		hasTags, err := hasChildEntries(filepath.Join(manifestsDir, "tags"))
+		if err != nil {
 			return err
 		}
-		if len(entries) > 0 {
+		if hasTags {
 			// Still has tags; don't descend into repo internals.
+			return fs.SkipDir
+		}
+		hasRevisions, err := hasRevisionEntries(filepath.Join(manifestsDir, "revisions"))
+		if err != nil {
+			return err
+		}
+		if hasRevisions {
+			// Untagged manifest revisions remain (e.g. delete_untagged=false).
 			return fs.SkipDir
 		}
 		rel, err := filepath.Rel(reposRoot, path)
@@ -360,6 +376,43 @@ func (r *GCRunner) pruneEmptyRepos() ([]string, error) {
 		}
 	}
 	return emptyRepos, nil
+}
+
+func hasChildEntries(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return len(entries) > 0, nil
+}
+
+// hasRevisionEntries reports whether _manifests/revisions/<algo>/ holds any
+// digest directory (Distribution keeps the empty <algo>/ folder such as
+// revisions/sha256/ after sweeping its digest subdirectories).
+func hasRevisionEntries(revisionsDir string) (bool, error) {
+	algos, err := os.ReadDir(revisionsDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, algo := range algos {
+		if !algo.IsDir() {
+			return true, nil
+		}
+		hasDigests, err := hasChildEntries(filepath.Join(revisionsDir, algo.Name()))
+		if err != nil {
+			return false, err
+		}
+		if hasDigests {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func pluralY(n int) string {

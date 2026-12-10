@@ -191,6 +191,41 @@ func TestGarbageCollectionCanSkipUntaggedDeletionAndFilesystemPruning(t *testing
 	}
 }
 
+func TestGarbageCollectionPruningPreservesUntaggedManifestRevisions(t *testing.T) {
+	f := newFixture(t, noUpstream)
+	installGCScripts(t, f)
+	updateFixtureConfig(t, f, "    timeout_seconds: 10", "    timeout_seconds: 10\n    delete_untagged: false\n    prune_empty_repos: true")
+	reposRoot := filepath.Join(f.dir, "registry-data", "docker", "registry", "v2", "repositories")
+	untaggedRevision := filepath.Join(reposRoot, "team", "digest-only", "_manifests", "revisions", "sha256", strings.TrimPrefix(digestOne, "sha256:"), "link")
+	sweptEmptyAlgo := filepath.Join(reposRoot, "team", "swept-empty", "_manifests", "revisions", "sha256")
+	sweptEmptyTags := filepath.Join(reposRoot, "team", "swept-empty", "_manifests", "tags")
+	if err := os.MkdirAll(filepath.Dir(untaggedRevision), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, untaggedRevision, digestOne, 0600)
+	for _, dir := range []string{sweptEmptyAlgo, sweptEmptyTags} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.start(t, testkit.AdminPassword)
+	admin := testkit.NewClient(t, "http://"+f.address)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+	result := testkit.Data[gcResult](t, admin.Send(t, http.MethodPost, gcPath, nil, nil, http.StatusOK))
+	if !result.Success {
+		t.Fatalf("GC failed: %+v", result)
+	}
+	testkit.RequireContains(t, result.OutputTail, "pruned 1 empty repository")
+	testkit.RequireContains(t, result.OutputTail, "team/swept-empty")
+	if _, err := os.Stat(untaggedRevision); err != nil {
+		t.Fatalf("repository with untagged manifest revision was pruned: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(reposRoot, "team", "swept-empty")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("repository with neither tags nor revisions was not pruned: %v", err)
+	}
+}
+
 func TestGarbageCollectionCompletesAfterCallerDisconnects(t *testing.T) {
 	f := newFixture(t, noUpstream)
 	installGCScripts(t, f)

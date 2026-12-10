@@ -56,6 +56,9 @@ const ManifestAcceptHeader = MediaTypeOCIImageManifest + "," +
 type Manifest struct {
 	SchemaVersion int    `json:"schemaVersion"`
 	MediaType     string `json:"mediaType"`
+	// Digest is populated from the upstream Docker-Content-Digest response
+	// header (or computed as sha256 of the raw manifest payload when omitted).
+	Digest string `json:"-"`
 	// Single-arch fields.
 	Config *Descriptor  `json:"config"`
 	Layers []Descriptor `json:"layers"`

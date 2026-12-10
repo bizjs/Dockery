@@ -1,6 +1,6 @@
 import { ViewModelBase } from 'bizify';
 import { authService, type CurrentUser } from '@/services/auth.service';
-import { ApiError } from '@/services/api';
+import { ApiError, onUnauthorized } from '@/services/api';
 
 interface State {
   user: CurrentUser | null;
@@ -76,6 +76,11 @@ export class CurrentUserViewModel extends ViewModelBase<State> {
     }
   }
 
+  handleSessionExpired(): void {
+    this.reqSeq++;
+    Object.assign(this.data, { user: null, loading: false, initialized: true });
+  }
+
   get isAdmin(): boolean {
     return this.data.user?.role === 'admin';
   }
@@ -83,3 +88,7 @@ export class CurrentUserViewModel extends ViewModelBase<State> {
 
 // Single shared instance — header, routes, and login page all observe it.
 export const currentUserViewModel = new CurrentUserViewModel();
+
+onUnauthorized(() => {
+  currentUserViewModel.handleSessionExpired();
+});

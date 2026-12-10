@@ -92,7 +92,7 @@ export function UserMenu() {
           <Button variant="ghost" size="sm" className="min-w-0 gap-2">
             <UserIcon className="h-4 w-4" />
             <span className="truncate sm:max-w-40">{user.username}</span>
-            <span className="shrink-0 text-xs text-header-accent-text">({t(`userMenu.roles.${user.role}`)})</span>
+            <span className="shrink-0 text-xs text-muted-foreground">({t(`userMenu.roles.${user.role}`)})</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
