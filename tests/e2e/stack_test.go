@@ -221,6 +221,20 @@ func TestDeploymentOverridesReachRegistryAndTagGuard(t *testing.T) {
 	guard := client.Send(t, http.MethodPut, "/v2/"+repo+"/manifests/latest", []byte(`{"schemaVersion":2}`), nil, 401)
 	testkit.RequireContains(t, guard.Header.Get("WWW-Authenticate"), fmt.Sprintf(`realm=%q`, realm))
 	docker.must(t, "", "exec", container, "sh", "-c", "test ! -e /data/config/registry-secret")
+
+	// Verify Caddy trusts private-range proxy hops (Docker bridge) and records the real client IP in audit logs.
+	client.Send(t, http.MethodPost, "/api/auth/login",
+		map[string]string{"username": "admin", "password": testkit.AdminPassword},
+		http.Header{"X-Forwarded-For": {"203.0.113.42"}}, http.StatusOK)
+	audit := testkit.Data[struct {
+		Items []struct {
+			Action   string `json:"action"`
+			ClientIP string `json:"client_ip"`
+		} `json:"items"`
+	}](t, client.Send(t, http.MethodGet, "/api/audit?action=auth.login.success&limit=1", nil, nil, http.StatusOK))
+	if len(audit.Items) != 1 || audit.Items[0].ClientIP != "203.0.113.42" {
+		t.Fatalf("expected forwarded client IP 203.0.113.42 in audit log, got %+v", audit.Items)
+	}
 }
 
 func waitForStack(t *testing.T, baseURL string) {

@@ -229,7 +229,7 @@ registry.example.com {
 }
 ```
 
-内置 Caddy 默认以直连对端作为请求来源。需要在审计日志中保留客户端地址时，可在内置 Caddyfile 的 `servers` 中用 `trusted_proxies` 指定实际连接到容器且已清理转发头的前置代理地址。
+内置 Caddy 默认信任内网及回环前置代理（`DOCKERY_TRUSTED_PROXIES=private_ranges`，覆盖 Docker 网桥如 `172.16.0.0/12`、`10.0.0.0/8`、`192.168.0.0/16` 与 `127.0.0.1`），会自动从前置代理传递的 `X-Forwarded-For` 中解析真实客户端 IP 写入审计日志。如需收窄范围（例如仅信任特定代理 IP/CIDR），可设置环境变量 `DOCKERY_TRUSTED_PROXIES`。
 
 前置代理在另一台主机时，可将端口映射绑定到代理可达的私有地址，并用防火墙限制访问。前置代理也运行在 Docker 容器里时，可以通过共享网络访问 `dockery:5000`。
 
