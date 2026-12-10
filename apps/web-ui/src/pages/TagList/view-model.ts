@@ -173,9 +173,19 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     try {
       this.data.deleting = true;
       await deleteImageTag(image, tagToDelete.tag);
+      const deletedDigest = tagToDelete.digest;
+      const shouldRemove = (t: ImageInfo) =>
+        t.tag === tagToDelete.tag || Boolean(deletedDigest && t.digest === deletedDigest);
+      const remaining = this.data.tagList.filter((t) => !shouldRemove(t));
+      const remainingTagSet = new Set(remaining.map((t) => t.tag));
+      const maxPage =
+        this.data.pageSize > 0
+          ? Math.max(0, Math.ceil(remaining.length / this.data.pageSize) - 1)
+          : 0;
       Object.assign(this.data, {
-        tagList: this.data.tagList.filter((t) => t.tag !== tagToDelete.tag),
-        selectedTags: this.data.selectedTags.filter((t) => t !== tagToDelete.tag),
+        tagList: remaining,
+        selectedTags: this.data.selectedTags.filter((t) => remainingTagSet.has(t)),
+        page: Math.min(this.data.page, maxPage),
         deleting: false,
         deleteDialogOpen: false,
         tagToDelete: null,
@@ -239,18 +249,28 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
   }
 
   async bulkDelete(): Promise<{ deleted: number; failed: string[] }> {
-    const { selectedTags, image } = this.data;
+    const { selectedTags, image, tagList } = this.data;
     if (selectedTags.length === 0) return { deleted: 0, failed: [] };
 
     Object.assign(this.data, { bulkDeleting: true, bulkDeleteProgress: 0, bulkDeleteFailed: [] });
 
+    const digestByTag = new Map(tagList.map((t) => [t.tag, t.digest]));
+    const deletedDigests = new Set<string>();
     const failed: string[] = [];
     const succeeded: string[] = [];
     for (let i = 0; i < selectedTags.length; i++) {
       const tag = selectedTags[i];
+      const digest = digestByTag.get(tag);
+      if (digest && deletedDigests.has(digest)) {
+        // Manifest was already deleted via an earlier tag sharing this digest.
+        succeeded.push(tag);
+        this.data.bulkDeleteProgress = i + 1;
+        continue;
+      }
       try {
         await deleteImageTag(image, tag);
         succeeded.push(tag);
+        if (digest) deletedDigests.add(digest);
       } catch {
         failed.push(tag);
       }
@@ -258,10 +278,18 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     }
 
     const succeededSet = new Set(succeeded);
+    const remaining = this.data.tagList.filter(
+      (t) => !succeededSet.has(t.tag) && !(t.digest && deletedDigests.has(t.digest)),
+    );
+    const maxPage =
+      this.data.pageSize > 0
+        ? Math.max(0, Math.ceil(remaining.length / this.data.pageSize) - 1)
+        : 0;
     Object.assign(this.data, {
-      tagList: this.data.tagList.filter((t) => !succeededSet.has(t.tag)),
+      tagList: remaining,
       selectedTags: failed, // keep failed ones selected so user can retry
       lastSelectedTag: null,
+      page: Math.min(this.data.page, maxPage),
       bulkDeleting: false,
       bulkDeleteDialogOpen: failed.length > 0,
       bulkDeleteFailed: failed,

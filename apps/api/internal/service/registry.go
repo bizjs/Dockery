@@ -607,6 +607,7 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 	if err != nil {
 		return d
 	}
+	d.Digest = m.Digest
 
 	// Multi-arch: no config/layers of its own — surface the per-platform
 	// list and the sum of real per-platform sizes, plus the latest build
@@ -669,6 +670,7 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 	if m.Config == nil || m.Config.Digest == "" {
 		return d
 	}
+	d.ID = m.Config.Digest
 
 	raw, err := s.fetcher.ConfigBlobRaw(ctx, repo, m.Config.Digest)
 	if err != nil {

@@ -2,6 +2,8 @@ package registryfetch
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -83,13 +85,20 @@ func (c *Client) Tags(ctx context.Context, repo string) ([]string, error) {
 // header so registry hands back the richest format (manifest list or
 // v2) rather than downconverting.
 func (c *Client) Manifest(ctx context.Context, repo, ref string) (*Manifest, error) {
-	body, err := c.get(ctx, repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), ManifestAcceptHeader)
+	body, hdr, err := c.do(ctx, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), ManifestAcceptHeader, []Access{
+		{Type: "repository", Name: repo, Actions: []string{"pull"}},
+	})
 	if err != nil {
 		return nil, err
 	}
 	var m Manifest
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	m.Digest = hdr.Get("Docker-Content-Digest")
+	if m.Digest == "" {
+		sum := sha256.Sum256(body)
+		m.Digest = "sha256:" + hex.EncodeToString(sum[:])
 	}
 	return &m, nil
 }
