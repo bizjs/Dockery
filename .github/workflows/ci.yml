@@ -69,8 +69,43 @@ jobs:
       - run: go vet ./...
       # `make test` runs the suite minus the ent-generated package.
       - run: make test
-      - run: make test-integration
+      - name: Integration tests with coverage
         working-directory: .
+        run: |
+          mkdir -p "${{ runner.temp }}/api-coverage"
+          DOCKERY_TEST_COVERAGE_DIR="${{ runner.temp }}/api-coverage" make test-integration
+
+      - name: Generate coverage summary and HTML report
+        run: |
+          COV_DIR="${{ runner.temp }}/api-coverage"
+          OUT_DIR="${{ runner.temp }}/api-coverage-report"
+          mkdir -p "$OUT_DIR"
+          go tool covdata textfmt -i="$COV_DIR" -o="$OUT_DIR/coverage.out"
+          # Filter out ent-generated code so the report reflects hand-written API code.
+          awk 'NR==1 || $1 !~ /^api\/internal\/data\/ent\//' "$OUT_DIR/coverage.out" > "$OUT_DIR/coverage-app.out"
+          go tool cover -html="$OUT_DIR/coverage-app.out" -o="$OUT_DIR/coverage.html"
+
+          {
+            echo "## API Integration Test Coverage"
+            echo ""
+            echo "| Package | Statements |"
+            echo "| --- | ---: |"
+            go tool covdata percent -i="$COV_DIR" \
+              | grep -v 'internal/data/ent' \
+              | awk '{printf "| `%s` | %s |\n", $1, $3}'
+            TOTAL=$(go tool cover -func="$OUT_DIR/coverage-app.out" | awk '/^total:/ {print $3}')
+            echo "| **Total (excluding \`ent\`)** | **${TOTAL}** |"
+            echo ""
+            echo "Download the \`api-coverage-report\` artifact below to view the line-by-line \`coverage.html\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-coverage-report
+          path: |
+            ${{ runner.temp }}/api-coverage-report/coverage.html
+            ${{ runner.temp }}/api-coverage-report/coverage-app.out
+          if-no-files-found: error
 
   e2e:
     name: Dockery image · Docker CLI / Chromium
