@@ -100,11 +100,11 @@ export default function Catalog() {
   const currentPage = Math.min(snapshot.page, pageCount - 1);
 
   const sortIcon = (field: SortField) => {
-    if (snapshot.sort !== field) return <ArrowUpDown className="ml-2 h-4 w-4" />;
+    if (snapshot.sort !== field) return <ArrowUpDown className="h-4 w-4" />;
     return snapshot.sortDirection === 'asc' ? (
-      <ArrowUp className="ml-2 h-4 w-4" />
+      <ArrowUp className="h-4 w-4" />
     ) : (
-      <ArrowDown className="ml-2 h-4 w-4" />
+      <ArrowDown className="h-4 w-4" />
     );
   };
 
@@ -130,11 +130,9 @@ export default function Catalog() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">{t('catalog.title')}</h2>
-          {!initialLoading && !snapshot.error && (
-            <p className="text-sm text-muted-foreground mt-1">
-              {t('catalog.count', { count: snapshot.total })}
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground mt-1 min-h-5">
+            {!initialLoading && !snapshot.error ? t('catalog.count', { count: snapshot.total }) : '\u00a0'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button

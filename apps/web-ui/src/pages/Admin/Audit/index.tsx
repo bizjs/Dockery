@@ -55,7 +55,7 @@ export default function AuditPage() {
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => vm.reload()} disabled={s.loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${s.loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-4 w-4 ${s.loading ? 'animate-spin' : ''}`} />
           {t('common.refresh')}
         </Button>
       </div>
@@ -182,18 +182,6 @@ export default function AuditPage() {
       {/* Pagination */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          {!s.loading && !s.error && (s.items.length > 0 || s.total === 0) && (
-            <>
-              <span>
-                {s.items.length > 0 ? (
-                  <Trans i18nKey="common.pagination.range" values={{ from: start, to: end, total: s.total }} />
-                ) : (
-                  t('audit.entriesEmpty')
-                )}
-              </span>
-              <span aria-hidden="true">•</span>
-            </>
-          )}
           <Label htmlFor="audit-limit" className="text-xs">{t('common.pagination.rowsPerPage')}</Label>
           <Select value={String(s.limit)} onValueChange={(v) => vm.setLimit(Number(v))}>
             <SelectTrigger id="audit-limit" className="h-8 w-20">
@@ -207,6 +195,18 @@ export default function AuditPage() {
               ))}
             </SelectContent>
           </Select>
+          {!s.loading && !s.error && (s.items.length > 0 || s.total === 0) && (
+            <>
+              <span aria-hidden="true">•</span>
+              <span>
+                {s.items.length > 0 ? (
+                  <Trans i18nKey="common.pagination.range" values={{ from: start, to: end, total: s.total }} />
+                ) : (
+                  t('audit.entriesEmpty')
+                )}
+              </span>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -215,7 +215,7 @@ export default function AuditPage() {
             onClick={() => vm.prevPage()}
             disabled={s.loading || s.offset === 0}
           >
-            <ChevronLeft className="h-4 w-4 mr-1" />
+            <ChevronLeft className="h-4 w-4" />
             {t('common.pagination.previous')}
           </Button>
           <Button
@@ -225,7 +225,7 @@ export default function AuditPage() {
             disabled={s.loading || s.offset + s.limit >= s.total}
           >
             {t('common.pagination.next')}
-            <ChevronRight className="h-4 w-4 ml-1" />
+            <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
       </div>

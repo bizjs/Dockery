@@ -2,6 +2,9 @@
 	admin off
 
 	servers {
+		# Trust private/loopback reverse proxies (e.g. host nginx/Caddy/Traefik
+		# over Docker bridge) by default so {client_ip} resolves the real caller.
+		trusted_proxies static {$DOCKERY_TRUSTED_PROXIES:private_ranges}
 		# Limit stalls without imposing a deadline on the whole upload.
 		timeouts {
 			read_body_idle 15m
@@ -44,7 +47,7 @@ http://:5000 {
 		redir /api /api/ 301
 		redir /v2 /v2/ 301
 
-		request_header X-Real-IP {remote_host}
+		request_header X-Real-IP {client_ip}
 
 		# Blob upload completion streams directly to Distribution; every other
 		# PUT under /v2/* goes through TagGuard (fail-closed against path tricks).

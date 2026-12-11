@@ -82,14 +82,12 @@ export default function UsersPage() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold">{t('users.title')}</h2>
-          {usersLoaded && (
-            <p className="text-sm text-muted-foreground mt-1">
-              {t('users.count', { count: s.users.length })}
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground mt-1 min-h-5">
+            {usersLoaded ? t('users.count', { count: s.users.length }) : '\u00a0'}
+          </p>
         </div>
         <Button onClick={() => vm.openCreate()}>
-          <Plus className="h-4 w-4 mr-2" />
+          <Plus className="h-4 w-4" />
           {t('users.createTitle')}
         </Button>
       </div>

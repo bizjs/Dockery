@@ -86,16 +86,16 @@ export default function TagList() {
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button variant="ghost" size="sm" onClick={handleBack}>
-          <ChevronLeft className="h-4 w-4 mr-1" />
+          <ChevronLeft className="h-4 w-4" />
           {t('common.back')}
         </Button>
         <div className="flex-1">
           <h2 className="text-2xl font-bold">{snapshot.image}</h2>
-          {!snapshot.loading && snapshot.error !== 'tags.error.load' && (
-            <p className="text-sm text-muted-foreground mt-1">
-              {t('tags.count', { count: snapshot.tagList.length })}
-            </p>
-          )}
+          <p className="text-sm text-muted-foreground mt-1 min-h-5">
+            {!snapshot.loading && snapshot.error !== 'tags.error.load'
+              ? t('tags.count', { count: snapshot.tagList.length })
+              : '\u00a0'}
+          </p>
         </div>
       </div>
 
@@ -123,7 +123,7 @@ export default function TagList() {
       {/* Bulk-selection toolbar */}
       {canDelete && snapshot.selectedTags.length > 0 && (
         <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
-          <div className="text-sm">
+          <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">
               <Trans i18nKey="tags.selected" values={{ count: snapshot.selectedTags.length }} />
             </span>
@@ -131,9 +131,9 @@ export default function TagList() {
               variant="ghost"
               size="sm"
               onClick={() => vm.clearSelection()}
-              className="ml-2 h-7 px-2 text-xs"
+              className="h-7 px-2 text-xs"
             >
-              <X className="h-3 w-3 mr-1" />
+              <X className="h-3 w-3" />
               {t('tags.clearSelection')}
             </Button>
           </div>
@@ -143,7 +143,7 @@ export default function TagList() {
             onClick={() => vm.openBulkDeleteDialog()}
             className="h-8"
           >
-            <Trash2 className="h-4 w-4 mr-1" />
+            <Trash2 className="h-4 w-4" />
             {t('tags.bulkDelete', { count: snapshot.selectedTags.length })}
           </Button>
         </div>
