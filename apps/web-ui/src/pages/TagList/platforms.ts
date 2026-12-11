@@ -1,5 +1,12 @@
 import type { PlatformEntry } from '@/services/registry.service';
 
+/** Reports whether a manifest-list entry is a runnable platform (not a BuildKit attestation). */
+export function isRunnablePlatform(
+  p: Pick<PlatformEntry, 'os' | 'architecture'>,
+): boolean {
+  return p.os !== 'unknown' && p.architecture !== 'unknown';
+}
+
 /** `linux/amd64`, `linux/arm/v7`, or `unknown` when everything is empty. */
 export function formatPlatform(p: Pick<PlatformEntry, 'os' | 'architecture' | 'variant'>): string {
   const parts: string[] = [];
@@ -18,15 +25,14 @@ export function formatPlatform(p: Pick<PlatformEntry, 'os' | 'architecture' | 'v
  *
  * BuildKit attestation manifests (SBOM / provenance) ship with
  * `platform: {os: "unknown", architecture: "unknown"}` and aren't
- * actually runnable — filter them out so summary cells show only
- * the platforms a user could pull. Detail views still call
- * `formatPlatform` directly and see the raw list.
+ * actually runnable — filter them out so summary cells and platform
+ * lists show only the platforms a user could pull.
  */
 export function compactArchLabel(
   platforms: ReadonlyArray<Pick<PlatformEntry, 'os' | 'architecture' | 'variant'>>,
   formatMore: (platform: string, count: number) => string,
 ): { label: string; title: string } {
-  const runnable = platforms.filter((p) => p.os !== 'unknown');
+  const runnable = platforms.filter(isRunnablePlatform);
   const formatted = runnable.map(formatPlatform);
   const title = formatted.join('\n');
   if (formatted.length === 0) return { label: '-', title: '' };
