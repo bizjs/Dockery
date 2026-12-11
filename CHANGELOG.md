@@ -2,6 +2,23 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.11.3] - 2026-12-11
+
+### 修复
+
+- **ui**: filter BuildKit attestation unknown platforms from tag detail drawer
+- **audit**: trust private proxy hops in Caddy to preserve real client IP
+
+### 文档
+
+- **blog**: update title and add architecture diagram to Dockery article
+- **blog**: add WeChat article dockery-20261211 and cover image
+
+### 新增
+
+- **docs**: update architecture diagrams and add new HTML architecture documentation
+
+
 ## [0.11.2] - 2026-12-10
 
 ### 修复
