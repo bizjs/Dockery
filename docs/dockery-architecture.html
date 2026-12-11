@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dockery Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: clamp(1rem, 3vw, 2rem);
+      background: #020617;
+      color: #f1f5f9;
+      font: 400 14px/1.55 "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+    .container { max-width: 1264px; margin: auto; }
+    .header { margin: 0 0 1.35rem; }
+    .header-row { display: flex; align-items: center; gap: .8rem; }
+    .pulse-dot {
+      width: 10px;
+      height: 10px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: #22d3ee;
+      box-shadow: 0 0 0 4px #22d3ee20;
+      animation: pulse 2.4s ease-in-out infinite;
+    }
+    @keyframes pulse { 50% { opacity: .55; } }
+    @media (prefers-reduced-motion: reduce) { .pulse-dot { animation: none; } }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.45rem, 3.2vw, 2.25rem);
+      line-height: 1.2;
+      letter-spacing: -.06em;
+    }
+    .subtitle { margin: .55rem 0 0 1.45rem; color: #b4c2d7; }
+    .diagram-container {
+      padding: clamp(.4rem, 1.6vw, 1rem);
+      overflow: hidden;
+      border: 1px solid #27364b;
+      border-radius: 16px;
+      background: #080f20;
+    }
+    .diagram { display: block; width: 100%; height: auto; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: .85rem;
+      margin-top: .85rem;
+    }
+    .card {
+      padding: .85rem 1rem;
+      border: 1px solid #27364b;
+      border-radius: 12px;
+      background: #080f20;
+    }
+    .card h2 { margin: 0 0 .45rem; font-size: .86rem; font-weight: 700; }
+    .card p { margin: 0; font-size: .78rem; color: #b4c2d7; }
+    .card code { color: #e2e8f0; font: inherit; overflow-wrap: anywhere; }
+    .card-browser h2 { color: #67e8f9; }
+    .card-auth h2 { color: #fda4af; }
+    .card-cache h2 { color: #fdba74; }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .4rem 1rem;
+      margin-top: .85rem;
+      color: #94a3b8;
+      font-size: .72rem;
+    }
+    .footer a { color: #a5b4fc; text-underline-offset: .2em; }
+    .toolbar { display: flex; align-items: center; gap: .4rem; margin-left: auto; }
+    .toolbar-toggle, .toolbar-actions button {
+      background: #0f1b30;
+      border: 1px solid #314257;
+      border-radius: 7px;
+      color: #d6e1ee;
+      font: inherit;
+      cursor: pointer;
+    }
+    .toolbar-toggle { width: 38px; height: 34px; font-size: 1.2rem; }
+    .toolbar-actions { display: none; gap: .4rem; }
+    .toolbar.expanded .toolbar-actions { display: flex; }
+    .toolbar-actions button { padding: .35rem .6rem; font-size: .75rem; white-space: nowrap; }
+    .toolbar button:hover { background: #1d2a42; }
+    .toolbar button:focus-visible, .footer a:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }
+    @media (max-width: 760px) {
+      .cards { grid-template-columns: 1fr; }
+      .header-row { flex-wrap: wrap; }
+      .toolbar { position: relative; }
+      .toolbar-actions {
+        position: absolute;
+        z-index: 1;
+        right: 0;
+        top: 40px;
+        padding: .4rem;
+        background: #0f1b30;
+        border: 1px solid #314257;
+        border-radius: 7px;
+      }
+    }
+    @media print {
+      body { background: #020617; padding: 1rem; print-color-adjust: exact; }
+      .toolbar { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container" id="report-container">
+    <header class="header">
+      <div class="header-row">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <h1>Dockery architecture</h1>
+        <div class="toolbar">
+          <div class="toolbar-actions" id="export-actions">
+            <button type="button" onclick="copyAsImage(this)">Copy PNG</button>
+            <button type="button" onclick="downloadPNG(this)">PNG</button>
+            <button type="button" onclick="downloadPDF(this)">PDF</button>
+          </div>
+          <button class="toolbar-toggle" type="button" aria-label="Export options" aria-expanded="false"
+            aria-controls="export-actions" title="Export options"
+            onclick="this.setAttribute('aria-expanded', this.parentElement.classList.toggle('expanded'))">⋯</button>
+        </div>
+      </div>
+      <p class="subtitle">The web UI, API, and OCI registry run in a single container.</p>
+    </header>
+
+    <div class="diagram-container">
+      <svg class="diagram" viewBox="0 0 1140 690" role="img" aria-labelledby="topology-title topology-desc"
+        xmlns="http://www.w3.org/2000/svg">
+        <title id="topology-title">Dockery single-container topology</title>
+        <desc id="topology-desc">The web browser and Docker CLI connect to Caddy. Caddy serves the React
+          bundle, forwards API and token requests and manifest PUTs to dockery-api, and forwards other
+          registry traffic to Distribution. Dockery-api calls Distribution with a scoped JWT. Distribution
+          sends private webhook notifications to dockery-api. SQLite, signing material, and registry
+          manifests and blobs live in the mounted data volume.</desc>
+        <defs>
+          <style>
+            text { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; }
+            .region { fill: #fbbf2408; stroke: #987a37; stroke-width: 1.35; stroke-dasharray: 7 5; }
+            .volume { fill: #a78bfa09; stroke: #735cac; stroke-width: 1.35; stroke-dasharray: 7 5; }
+            .box { stroke-width: 1.5; }
+            .client { fill: #131e32; stroke: #8192ab; }
+            .access { fill: #102936; stroke: #22d3ee; }
+            .service { fill: #102d2b; stroke: #34d399; }
+            .storage { fill: #241c3d; stroke: #a78bfa; }
+            .key { fill: #311d31; stroke: #fb7185; }
+            .name { fill: #f8fafc; font-size: 16px; font-weight: 700; letter-spacing: -.25px; }
+            .detail { fill: #b4c2d7; font-size: 12.5px; }
+            .boundary-label { font-size: 12px; font-weight: 700; letter-spacing: .65px; }
+            .edge-label { font-size: 12px; font-weight: 500; }
+            .muted { fill: #a3b4cb; }
+            .http-text { fill: #a5f3fc; }
+            .proxy-text { fill: #a7f3d0; }
+            .data-text { fill: #ddd6fe; }
+            .key-text { fill: #fecdd3; }
+            .event-text { fill: #fed7aa; }
+            .flow { fill: none; stroke-width: 1.7; stroke-linejoin: round; }
+            .http { stroke: #22d3ee; }
+            .proxy { stroke: #34d399; }
+            .data { stroke: #a78bfa; }
+            .trust { stroke: #fb7185; stroke-dasharray: 5 4; }
+            .event { stroke: #fb923c; stroke-dasharray: 5 4; }
+          </style>
+          <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M24 0H0V24" fill="none" stroke="#203047" stroke-width=".65"/>
+          </pattern>
+          <marker id="arrow-http" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0L7 4 0 8Z" fill="#22d3ee"/>
+          </marker>
+          <marker id="arrow-proxy" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0L7 4 0 8Z" fill="#34d399"/>
+          </marker>
+          <marker id="arrow-data" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0L7 4 0 8Z" fill="#a78bfa"/>
+          </marker>
+          <marker id="arrow-trust" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0L7 4 0 8Z" fill="#fb7185"/>
+          </marker>
+          <marker id="arrow-event" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0L7 4 0 8Z" fill="#fb923c"/>
+          </marker>
+        </defs>
+        <rect width="1140" height="690" rx="10" fill="#080f20"/>
+        <rect width="1140" height="690" rx="10" fill="url(#grid)"/>
+
+        <rect class="region" x="36" y="150" width="1068" height="318" rx="14"/>
+        <rect class="volume" x="36" y="529" width="1068" height="120" rx="14"/>
+
+        <!-- Browser and Docker traffic enter at the same published port. -->
+        <path class="flow http" d="M270 96V127H434V182" marker-end="url(#arrow-http)"/>
+        <path class="flow http" d="M870 96V127H706V182" marker-end="url(#arrow-http)"/>
+
+        <!-- Caddy's static, API and direct registry routes. -->
+        <path class="flow http" d="M386 250V294H182V337" marker-end="url(#arrow-http)"/>
+        <path class="flow http" d="M516 250V337" marker-end="url(#arrow-http)"/>
+        <path class="flow http" d="M754 250V294H949V337" marker-end="url(#arrow-http)"/>
+        <path class="flow proxy" d="M660 372H828" marker-end="url(#arrow-proxy)"/>
+        <path class="flow event" d="M828 414H660" marker-end="url(#arrow-event)"/>
+
+        <!-- SQLite and filesystem access, plus the two directions of key access. -->
+        <path class="flow data" d="M402 441V494H212V565" marker-end="url(#arrow-data)"/>
+        <path class="flow trust" d="M528 441V565" marker-end="url(#arrow-trust)"/>
+        <path class="flow trust" d="M858 441V494H656V565" marker-end="url(#arrow-trust)"/>
+        <path class="flow data" d="M949 441V565" marker-end="url(#arrow-data)"/>
+
+        <text class="boundary-label" x="57" y="173" fill="#fcd578">Dockery container</text>
+        <text class="detail" x="1082" y="173" text-anchor="end">supervisord · PID 1</text>
+        <text class="boundary-label data-text" x="57" y="551">Data volume · /data</text>
+
+        <g text-anchor="middle">
+          <rect class="box client" x="135" y="24" width="270" height="72" rx="9"/>
+          <text class="name" x="270" y="54">Web browser</text>
+          <text class="detail" x="270" y="76">registry.example.com</text>
+          <rect class="box client" x="735" y="24" width="270" height="72" rx="9"/>
+          <text class="name" x="870" y="54">Docker CLI</text>
+          <text class="detail" x="870" y="76">docker push / docker pull</text>
+
+          <rect class="box access" x="330" y="182" width="480" height="68" rx="9"/>
+          <text class="name" x="570" y="210">Caddy</text>
+          <text class="detail" x="570" y="233">Host :5001 → container :5000</text>
+
+          <rect class="box access" x="70" y="337" width="224" height="104" rx="9"/>
+          <text class="name" x="182" y="365">Static web bundle</text>
+          <text class="detail" x="182" y="389">React + TypeScript</text>
+          <text class="detail" x="182" y="413">/srv/dockery</text>
+
+          <rect class="box service" x="366" y="337" width="294" height="104" rx="9"/>
+          <text class="name" x="513" y="365">dockery-api</text>
+          <text class="detail" x="513" y="389">Go + Echo · 127.0.0.1:3001</text>
+          <text class="detail" x="513" y="413">Sessions · tokens · TagGuard</text>
+
+          <rect class="box service" x="828" y="337" width="242" height="104" rx="9"/>
+          <text class="name" x="949" y="365">Distribution</text>
+          <text class="detail" x="949" y="389">OCI / Docker Registry v3</text>
+          <text class="detail" x="949" y="413">127.0.0.1:5001</text>
+
+          <rect class="box storage" x="70" y="565" width="285" height="68" rx="9"/>
+          <text class="name" x="212.5" y="587">SQLite</text>
+          <text class="detail" x="212.5" y="605">/data/db/dockery.db</text>
+          <text class="detail" x="212.5" y="622">Accounts · audit · repo_meta</text>
+
+          <rect class="box key" x="427" y="565" width="285" height="68" rx="9"/>
+          <text class="name" x="569.5" y="587">Signing material</text>
+          <text class="detail" x="569.5" y="605">/data/config</text>
+          <text class="detail" x="569.5" y="622">Ed25519 private key · public JWKS</text>
+
+          <rect class="box storage" x="785" y="565" width="285" height="68" rx="9"/>
+          <text class="name" x="927.5" y="587">Registry storage</text>
+          <text class="detail" x="927.5" y="605">/data/registry</text>
+          <text class="detail" x="927.5" y="622">Manifests and image blobs</text>
+
+          <text class="edge-label http-text" x="350" y="116">Web UI · /api/*</text>
+          <text class="edge-label http-text" x="790" y="116">/v2/* · /token</text>
+          <text class="edge-label http-text" x="282" y="282">GET / · static assets</text>
+          <text class="edge-label http-text" x="855" y="282">Other /v2/* requests</text>
+          <text class="edge-label proxy-text" x="744" y="360">Scoped Bearer JWT</text>
+          <text class="edge-label event-text" x="744" y="402">Private webhook</text>
+          <text class="edge-label data-text" x="305" y="484">Read / write</text>
+          <text class="edge-label key-text" x="756" y="484">Reads JWKS</text>
+        </g>
+        <text class="edge-label http-text" x="531" y="280">/api/* · /token</text>
+        <text class="edge-label http-text" x="531" y="300">Manifest PUTs</text>
+        <text class="edge-label key-text" x="542" y="504">Reads key</text>
+        <text class="edge-label key-text" x="542" y="520">Writes JWKS</text>
+        <text class="edge-label data-text" x="963" y="493">Read / write</text>
+
+        <g aria-label="Connection legend">
+          <text class="boundary-label muted" x="57" y="676">Legend</text>
+          <path class="flow http" d="M128 672H153"/>
+          <text class="detail" x="163" y="676">HTTP routes</text>
+          <path class="flow proxy" d="M305 672H330"/>
+          <text class="detail" x="340" y="676">Upstream API calls</text>
+          <path class="flow data" d="M528 672H553"/>
+          <text class="detail" x="563" y="676">Storage I/O</text>
+          <path class="flow trust" d="M700 672H725"/>
+          <text class="detail" x="735" y="676">Signing keys</text>
+          <path class="flow event" d="M885 672H910"/>
+          <text class="detail" x="920" y="676">Registry events</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <section class="card card-browser">
+        <h2>Browser sessions</h2>
+        <p>The API validates an HttpOnly session cookie for web requests. The image overview reads
+          <code>repo_meta</code> from SQLite.</p>
+      </section>
+      <section class="card card-auth">
+        <h2>Docker access</h2>
+        <p><code>/token</code> issues scoped JWTs using the shared account and permission store.
+          TagGuard handles manifest uploads. Blob uploads stream to Distribution.</p>
+      </section>
+      <section class="card card-cache">
+        <h2>Catalog freshness</h2>
+        <p>Private registry webhooks, scheduled reconciliation, and post-GC resync keep the catalog
+          current.</p>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <span>Example image <code>registry.example.com/gateway-demo</code></span>
+      <a href="./dockery-design.md">Dockery design document</a>
+    </footer>
+  </main>
+  <script>
+    async function copyAsImage(btn) {
+      const orig = btn.textContent;
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        btn.textContent = '✓ Copied!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+
+    async function downloadPNG(btn) {
+      const orig = btn.textContent;
+      btn.textContent = '⏳ ...';
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const link = document.createElement('a');
+        link.download = 'dockery-architecture.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        btn.textContent = '✓ Done!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+
+    async function downloadPDF(btn) {
+      const orig = btn.textContent;
+      btn.textContent = '⏳ ...';
+      try {
+        const el = document.getElementById('report-container');
+        const r = el.getBoundingClientRect();
+        const pad = 32;
+        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const orientation = canvas.width > canvas.height ? 'landscape' : 'portrait';
+        const pdf = new jsPDF({ orientation, unit: 'px', format: [canvas.width, canvas.height], hotfixes: ['px_scaling'] });
+        pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
+        pdf.save('dockery-architecture.pdf');
+        btn.textContent = '✓ Done!';
+      } catch (e) {
+        btn.textContent = '✗ Failed';
+      }
+      setTimeout(() => btn.textContent = orig, 2000);
+    }
+  </script>
+</body>
+</html>
