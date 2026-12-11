@@ -166,22 +166,7 @@ Layout inside `/data`:
 
 ## Architecture
 
-```
-           external :5001 (host → :5000 container)
-                       │
-                   [ Caddy ]
-    ┌────────────┬────────┬────────────┐
-    │            │        │            │
-   / static   /token   /api/*       /v2/*
-    │            │        │            │
- web-ui    dockery-api :3001   distribution :5001
-                 ▲                    ▲
-                 └── manifest PUT ────┘  other /v2/* requests stay direct
-                 │                    ▲
-                 ├── SQLite           │
-                 ├── jwt-private.pem  │
-                 └── jwt-jwks.json ───┘  registry verifies via JWKS
-```
+![Dockery single-container architecture with Caddy, dockery-api, Distribution, and persistent storage](./docs/dockery-architecture.png)
 
 Three in-container processes managed by supervisord. Full design in [`docs/dockery-design.md`](./docs/dockery-design.md) (Chinese).
 

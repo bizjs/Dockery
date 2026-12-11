@@ -166,22 +166,7 @@ volumes:
 
 ## 架构
 
-```
-           外部 :5001 (host → :5000 container)
-                       │
-                   [ Caddy ]
-    ┌────────────┬────────┬────────────┐
-    │            │        │            │
-   / 静态     /token   /api/*       /v2/*
-    │            │        │            │
- web-ui    dockery-api :3001   distribution :5001
-                 ▲                    ▲
-                 └── manifest PUT ────┘  其它 /v2/* 直达 registry
-                 │                    ▲
-                 ├── SQLite           │
-                 ├── jwt-private.pem  │
-                 └── jwt-jwks.json ───┘  registry 用 JWKS 验签
-```
+![Dockery 单容器架构，包含 Caddy、API、镜像仓库和持久化存储](./docs/dockery-architecture.png)
 
 容器内三个进程由 supervisord 编排。完整设计见 [`docs/dockery-design.md`](./docs/dockery-design.md)。
 
