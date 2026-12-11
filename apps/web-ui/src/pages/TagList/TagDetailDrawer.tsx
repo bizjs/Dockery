@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { copyText } from '@bizjs/biz-utils';
 import { toast } from 'sonner';
 import type { ImageInfo } from '@/services/registry.service';
-import { formatPlatform } from './platforms';
+import { formatPlatform, isRunnablePlatform } from './platforms';
 
 interface TagDetailDrawerProps {
   open: boolean;
@@ -43,7 +43,8 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
   };
 
   const pullCommand = `docker pull ${imageName}:${tagInfo.tag}`;
-  const isMultiArch = !!tagInfo.platforms && tagInfo.platforms.length > 0;
+  const runnablePlatforms = (tagInfo.platforms ?? []).filter(isRunnablePlatform);
+  const isMultiArch = runnablePlatforms.length > 0;
 
   return (
     <Sheet open={open} onOpenChange={onClose}>
@@ -72,14 +73,14 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
             </div>
           </div>
 
-          {/* Platforms (multi-arch only) */}
-          {isMultiArch && tagInfo.platforms && (
+          {/* Platforms (multi-arch only; BuildKit attestation entries are filtered out) */}
+          {isMultiArch && (
             <div className="space-y-2">
               <label className="text-sm font-medium text-muted-foreground">
-                {t('tagDetails.platforms', { count: tagInfo.platforms.length })}
+                {t('tagDetails.platforms', { count: runnablePlatforms.length })}
               </label>
               <div className="border rounded-md divide-y">
-                {tagInfo.platforms.map((p) => (
+                {runnablePlatforms.map((p) => (
                   <div
                     key={p.digest || formatPlatform(p)}
                     className="grid grid-cols-[auto_1fr_auto] items-center gap-3 px-3 py-2 text-sm"
