@@ -16,10 +16,11 @@ type UserService struct {
 	users *biz.UserUsecase
 	perms *biz.PermissionUsecase
 	audit *biz.AuditUsecase
+	auth  *AuthService
 }
 
-func NewUserService(users *biz.UserUsecase, perms *biz.PermissionUsecase, audit *biz.AuditUsecase) *UserService {
-	return &UserService{users: users, perms: perms, audit: audit}
+func NewUserService(users *biz.UserUsecase, perms *biz.PermissionUsecase, audit *biz.AuditUsecase, auth *AuthService) *UserService {
+	return &UserService{users: users, perms: perms, audit: audit, auth: auth}
 }
 
 // --- DTOs ---
@@ -168,6 +169,7 @@ func (s *UserService) Update(ctx *echo.Context) error {
 		action := biz.ActionUserEnabled
 		if after.Disabled {
 			action = biz.ActionUserDisabled
+			s.auth.RevokeUserSessions(after.ID, nil)
 		}
 		s.audit.Write(ctx.Request().Context(), biz.AuditEntry{
 			Actor:    actor,
@@ -263,6 +265,11 @@ func (s *UserService) SetPassword(ctx *echo.Context) error {
 		}
 		return httpapi.ErrInternal.WithCause(err)
 	}
+	var keepCookie *http.Cookie
+	if targetID == callerID && s.auth != nil && s.auth.sessions != nil {
+		keepCookie, _ = ctx.Request().Cookie(s.auth.sessions.name)
+	}
+	s.auth.RevokeUserSessions(targetID, keepCookie)
 	// Resolve target username for the audit row; error here is non-fatal.
 	targetName := ""
 	if t, err := s.users.GetByID(ctx.Request().Context(), targetID); err == nil {
