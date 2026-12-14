@@ -34,7 +34,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, dockery *conf.Dockery
 	authService, cleanup2 := service.NewAuthService(userUsecase, auditUsecase, dockery)
 	permissionRepo := data.NewPermissionRepo(dataData)
 	permissionUsecase := biz.NewPermissionUsecase(permissionRepo, userRepo)
-	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase)
+	userService := service.NewUserService(userUsecase, permissionUsecase, auditUsecase, authService)
 	keystoreConfig := biz.NewKeystoreConfigFromConf(dockery)
 	keystore, err := biz.NewKeystore(keystoreConfig)
 	if err != nil {

@@ -2,19 +2,16 @@ package httpapi
 
 import (
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
 	"reflect"
 	"strings"
 
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v5"
-	"gopkg.in/yaml.v3"
 )
 
 const maxAPIBodyBytes = 1 << 20
@@ -34,31 +31,15 @@ func BindQuery(c *echo.Context, dst any) error {
 	return c.Validate(dst)
 }
 
-// BindBody reads body fields only. Query parameters must never supply values
-// for a login or mutation, including form-encoded requests.
+// BindBody reads JSON body fields only. Query parameters and form-encoded
+// requests must never supply values for a login or mutation.
 func BindBody(c *echo.Context, dst any) error {
 	request := c.Request()
 	if request.ContentLength > maxAPIBodyBytes {
 		return errAPIBodyTooLarge
 	}
 	mediaType, _, _ := mime.ParseMediaType(request.Header.Get(echo.HeaderContentType))
-	var decode func([]byte, any) error
-	switch mediaType {
-	case echo.MIMEApplicationJSON:
-		decode = json.Unmarshal
-	case echo.MIMEApplicationXML, echo.MIMETextXML:
-		decode = xml.Unmarshal
-	case "application/yaml", "application/x-yaml", "text/yaml":
-		decode = yaml.Unmarshal
-	case echo.MIMEApplicationForm:
-		decode = func(data []byte, target any) error {
-			values, err := url.ParseQuery(string(data))
-			if err != nil {
-				return err
-			}
-			return forms.Decode(target, values)
-		}
-	default:
+	if mediaType != echo.MIMEApplicationJSON {
 		return ErrBadRequest.WithMessage("invalid request encoding")
 	}
 
@@ -72,7 +53,7 @@ func BindBody(c *echo.Context, dst any) error {
 		return ErrBadRequest.WithMessage("invalid request encoding").WithCause(err)
 	}
 	if len(data) != 0 {
-		if err := decode(data, dst); err != nil {
+		if err := json.Unmarshal(data, dst); err != nil {
 			return ErrBadRequest.WithMessage("invalid request encoding").WithCause(err)
 		}
 	}

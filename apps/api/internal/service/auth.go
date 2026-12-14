@@ -104,11 +104,25 @@ func (s *AuthService) RequireSession(next echo.HandlerFunc) echo.HandlerFunc {
 			return httpapi.ErrInternal.WithCause(err)
 		}
 		if user.Disabled {
+			s.sessions.deleteCookie(request)
 			return unauthorized
 		}
 		c.SetRequest(request.WithContext(context.WithValue(request.Context(), sessionIdentityKey{}, user)))
 		return next(c)
 	}
+}
+
+// RevokeUserSessions removes all active browser sessions for userID, optionally
+// preserving the session identified by keepCookie (used on self-service password change).
+func (s *AuthService) RevokeUserSessions(userID int, keepCookie *http.Cookie) {
+	if s == nil || s.sessions == nil {
+		return
+	}
+	keepID := ""
+	if keepCookie != nil {
+		keepID = keepCookie.Value
+	}
+	s.sessions.revokeUser(userID, keepID)
 }
 
 // RequireAdmin applies after RequireSession has loaded the current account.
@@ -225,6 +239,24 @@ func (s *webSessions) userID(r *http.Request) (int, bool) {
 		return 0, false
 	}
 	return entry.userID, true
+}
+
+func (s *webSessions) deleteCookie(r *http.Request) {
+	if cookie, err := r.Cookie(s.name); err == nil {
+		s.mu.Lock()
+		delete(s.entries, cookie.Value)
+		s.mu.Unlock()
+	}
+}
+
+func (s *webSessions) revokeUser(userID int, keepSessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, entry := range s.entries {
+		if entry.userID == userID && id != keepSessionID {
+			delete(s.entries, id)
+		}
+	}
 }
 
 func (s *webSessions) end(w http.ResponseWriter, r *http.Request) {
