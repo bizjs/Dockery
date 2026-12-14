@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -49,7 +50,7 @@ func NewHTTPServer(config *conf.Server, svcs *service.Services, logger *slog.Log
 		ContentTypeNosniff: "nosniff",
 		XFrameOptions:      "DENY",
 		ReferrerPolicy:     "strict-origin-when-cross-origin",
-	}), middleware.Recover(), requestID)
+	}), middleware.Recover(), requestID, requireSameOrigin)
 	if timeout := config.HTTP.Timeout; timeout == nil {
 		e.Use(requestTimeout(time.Second))
 	} else if *timeout > 0 {
@@ -154,5 +155,32 @@ func redirectCanonicalPath(next echo.HandlerFunc) echo.HandlerFunc {
 		// RequestURI keeps this escaped spelling when it decodes to Path.
 		target.RawPath = path.Clean(requestURL.EscapedPath())
 		return c.Redirect(http.StatusMovedPermanently, target.RequestURI())
+	}
+}
+
+// requireSameOrigin rejects cross-site and same-site-different-origin browser
+// mutations on /api/* (excluding internal webhooks) using Sec-Fetch-Site and
+// Origin headers. Non-browser clients that omit both headers are unaffected.
+func requireSameOrigin(next echo.HandlerFunc) echo.HandlerFunc {
+	forbidden := httpapi.ErrForbidden.WithMessage("cross-origin request blocked")
+	return func(c *echo.Context) error {
+		r := c.Request()
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return next(c)
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/internal/") {
+			return next(c)
+		}
+		if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			return forbidden
+		}
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || !strings.EqualFold(u.Host, r.Host) {
+				return forbidden
+			}
+		}
+		return next(c)
 	}
 }
