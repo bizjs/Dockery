@@ -121,6 +121,7 @@ func (u *UserUsecase) VerifyCredentials(ctx context.Context, username, password 
 		return nil, ErrInvalidCredentials
 	}
 	if user.Disabled {
+		_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(password))
 		return nil, ErrInvalidCredentials
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {

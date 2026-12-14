@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"api/internal/service"
 
@@ -12,17 +13,23 @@ import (
 )
 
 func registerRoutes(e *echo.Echo, svcs *service.Services) {
+	loginLimiter := newIPRateLimiter(30, time.Minute).middleware(nil)
+	tokenLimiter := newIPRateLimiter(120, time.Minute).middleware(func(c *echo.Context) bool {
+		return strings.TrimSpace(c.Request().Header.Get("Authorization")) != ""
+	})
+	passwordLimiter := newIPRateLimiter(20, time.Minute).middleware(nil)
+
 	e.GET("/healthz", service.Health)
 	e.GET("/readyz", service.Health)
 	e.GET("/ping", service.Ping)
-	e.GET("/token", svcs.Token.Issue)
+	e.GET("/token", svcs.Token.Issue, tokenLimiter)
 	e.POST("/api/internal/registry-events", svcs.Webhook.Handle)
 
-	e.POST("/api/auth/login", svcs.Auth.Login)
+	e.POST("/api/auth/login", svcs.Auth.Login, loginLimiter)
 	authenticated := e.Group("/api", svcs.Auth.RequireSession)
 	authenticated.POST("/auth/logout", svcs.Auth.Logout)
 	authenticated.GET("/auth/me", svcs.Auth.Me)
-	authenticated.PUT("/users/:id/password", svcs.User.SetPassword)
+	authenticated.PUT("/users/:id/password", svcs.User.SetPassword, passwordLimiter)
 
 	admin := authenticated.Group("", service.RequireAdmin)
 	admin.GET("/users", svcs.User.List)
