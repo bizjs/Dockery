@@ -2,6 +2,20 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.12.0] - 2026-12-14
+
+### 修复
+
+- **api**: add per-IP rate limiting for auth endpoints and equalize disabled login timing
+- **api**: revoke active browser sessions on password change and account disable
+- **api**: enforce JSON-only body binding and same-origin CSRF checks
+- **ci**: pass github.ref_name via env and validate release tag
+
+### 文档
+
+- add security audit report (2026-12-14)
+
+
 ## [0.11.3] - 2026-12-11
 
 ### 修复
