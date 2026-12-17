@@ -136,8 +136,20 @@
       "remove": "无法删除标签，请重试。"
     }
   },
+  "artifact": {
+    "kind": {
+      "image": "容器镜像",
+      "helm": "Helm Chart",
+      "signature": "数字签名",
+      "attestation": "构建证明",
+      "sbom": "SBOM",
+      "wasm": "WebAssembly 模块",
+      "artifact": "OCI 制品"
+    }
+  },
   "tagDetails": {
     "title": "标签详情：{{reference}}",
+    "artifactType": "制品媒体类型",
     "pullCommand": "拉取命令",
     "platforms": "平台（{{count}}）",
     "platformDigest": "{{platform}} 摘要",

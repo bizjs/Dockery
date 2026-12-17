@@ -17,7 +17,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Copy,
-  Package,
   RefreshCw,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
@@ -28,6 +27,8 @@ import { useViewModel } from 'bizify';
 import { CatalogViewModel, type SortField } from './view-model';
 import { serializeCatalogParams, PAGE_SIZE_OPTIONS } from './url-state';
 import { SearchBar } from '@/components/common/SearchBar';
+import { ArtifactIcon } from '@/components/common/ArtifactIcon';
+import { formatArtifactReference } from '@/components/common/artifact-helpers';
 import { formatBinarySize, formatDateTime } from '@/utils';
 import { compactArchLabel, formatPlatform } from '../TagList/platforms';
 import type { OverviewPlatform } from '@/services/registry.service';
@@ -83,7 +84,7 @@ export default function Catalog() {
   // button specifically fired").
   const [copiedRepo, setCopiedRepo] = useState<string | null>(null);
   const handleCopy = async (repo: string, tag: string) => {
-    const text = `${repo}:${tag}`;
+    const text = formatArtifactReference(repo, tag, snapshot.registryHost);
     try {
       await copyText(text);
       setCopiedRepo(repo);
@@ -230,7 +231,10 @@ export default function Catalog() {
                           to={`/tag-list/${encodeURIComponent(r.repo)}`}
                           className="group inline-flex items-center gap-2 text-foreground hover:text-primary"
                         >
-                          <Package className="h-4 w-4 text-primary shrink-0" />
+                          <ArtifactIcon
+                            kind={r.artifact_kind}
+                            rawType={r.artifact_type}
+                          />
                           <span className="truncate group-hover:underline underline-offset-4">
                             {r.repo}
                           </span>
@@ -247,8 +251,20 @@ export default function Catalog() {
                               type="button"
                               onClick={() => handleCopy(r.repo, r.latest_tag!)}
                               className="shrink-0 text-muted-foreground/60 hover:text-primary transition-colors"
-                              aria-label={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
-                              title={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
+                              aria-label={t('common.copyValue', {
+                                value: formatArtifactReference(
+                                  r.repo,
+                                  r.latest_tag,
+                                  snapshot.registryHost,
+                                ),
+                              })}
+                              title={t('common.copyValue', {
+                                value: formatArtifactReference(
+                                  r.repo,
+                                  r.latest_tag,
+                                  snapshot.registryHost,
+                                ),
+                              })}
                             >
                               {copied ? (
                                 <Check className="h-3.5 w-3.5 text-primary" />

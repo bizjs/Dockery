@@ -136,8 +136,20 @@
       "remove": "Could not delete the tag. Please try again."
     }
   },
+  "artifact": {
+    "kind": {
+      "image": "Container image",
+      "helm": "Helm Chart",
+      "signature": "Digital signature",
+      "attestation": "Attestation",
+      "sbom": "SBOM",
+      "wasm": "WebAssembly module",
+      "artifact": "OCI artifact"
+    }
+  },
   "tagDetails": {
     "title": "Tag details: {{reference}}",
+    "artifactType": "Artifact media type",
     "pullCommand": "Pull command",
     "platforms": "Platforms ({{count}})",
     "platformDigest": "{{platform}} digest",

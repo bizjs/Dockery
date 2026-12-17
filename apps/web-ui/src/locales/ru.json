@@ -150,8 +150,20 @@
       "remove": "Не удалось удалить тег. Попробуйте ещё раз."
     }
   },
+  "artifact": {
+    "kind": {
+      "image": "Контейнерный образ",
+      "helm": "Helm-чарт",
+      "signature": "Цифровая подпись",
+      "attestation": "Аттестация сборки",
+      "sbom": "SBOM",
+      "wasm": "Модуль WebAssembly",
+      "artifact": "OCI-артефакт"
+    }
+  },
   "tagDetails": {
     "title": "Сведения о теге {{reference}}",
+    "artifactType": "Медиатип артефакта",
     "pullCommand": "Команда скачивания",
     "platforms": "Платформы ({{count}})",
     "platformDigest": "Дайджест платформы {{platform}}",

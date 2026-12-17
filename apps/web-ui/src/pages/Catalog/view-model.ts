@@ -20,6 +20,7 @@ export type SortDirection = OverviewSortDirection;
 interface ViewState {
   items: OverviewItem[];
   total: number;
+  registryHost: string;
   searchQuery: string;
   sort: SortField;
   sortDirection: SortDirection;
@@ -49,6 +50,7 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
     return {
       items: [],
       total: 0,
+      registryHost: '',
       ...CATALOG_DEFAULTS,
       ...parseCatalogParams(window.location.search),
       loading: true,
@@ -86,6 +88,7 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
       Object.assign(this.data, {
         items: resp.items,
         total: resp.total,
+        registryHost: resp.registry_host ?? '',
         loading: false,
       });
     } catch {
