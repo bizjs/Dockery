@@ -103,6 +103,7 @@ export interface OverviewResponse {
 
 export type OverviewSortField = 'name' | 'updated' | 'size' | 'tags';
 export type OverviewSortDirection = 'asc' | 'desc';
+export type OverviewKindFilter = 'all' | 'image' | 'helm' | 'security' | 'artifact';
 
 export interface OverviewParams {
   page?: number;
@@ -110,6 +111,7 @@ export interface OverviewParams {
   sort?: OverviewSortField;
   direction?: OverviewSortDirection;
   q?: string;
+  kind?: Exclude<OverviewKindFilter, 'all'>;
 }
 
 export async function getOverview(p: OverviewParams = {}): Promise<OverviewResponse> {
@@ -119,6 +121,7 @@ export async function getOverview(p: OverviewParams = {}): Promise<OverviewRespo
   if (p.sort) qs.set('sort', p.sort);
   if (p.direction) qs.set('direction', p.direction);
   if (p.q) qs.set('q', p.q);
+  if (p.kind) qs.set('kind', p.kind);
   const suffix = qs.toString();
   return api.get<OverviewResponse>(
     `/api/registry/overview${suffix ? '?' + suffix : ''}`,

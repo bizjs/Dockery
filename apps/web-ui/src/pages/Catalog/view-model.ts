@@ -9,6 +9,7 @@ import { ViewModelBase } from 'bizify';
 import {
   getOverview,
   type OverviewItem,
+  type OverviewKindFilter,
   type OverviewSortDirection,
   type OverviewSortField,
 } from '@/services/registry.service';
@@ -22,6 +23,7 @@ interface ViewState {
   total: number;
   registryHost: string;
   searchQuery: string;
+  kindFilter: OverviewKindFilter;
   sort: SortField;
   sortDirection: SortDirection;
   page: number;
@@ -77,6 +79,7 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
         sort: this.data.sort,
         direction: this.data.sortDirection,
         q: this.data.searchQuery || undefined,
+        kind: this.data.kindFilter === 'all' ? undefined : this.data.kindFilter,
       });
       if (mySeq !== this.reqSeq) return;
       const lastPage = Math.ceil(resp.total / this.data.pageSize) - 1;
@@ -111,6 +114,13 @@ export class CatalogViewModel extends ViewModelBase<ViewState> {
     this.searchTimer = setTimeout(() => {
       void this.fetch();
     }, SEARCH_DEBOUNCE_MS);
+  }
+
+  setKindFilter(kindFilter: OverviewKindFilter) {
+    if (this.data.kindFilter === kindFilter) return;
+    Object.assign(this.data, { kindFilter, page: 0 });
+    this.cancelSearchDebounce();
+    void this.fetch();
   }
 
   toggleSort(field: SortField) {

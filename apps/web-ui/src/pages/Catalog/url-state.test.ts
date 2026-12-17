@@ -13,8 +13,9 @@ describe('parseCatalogParams', () => {
   });
 
   it('parses every valid param', () => {
-    expect(parseCatalogParams('?q=nginx&sort=size&dir=asc&page=2&size=100')).toEqual({
+    expect(parseCatalogParams('?q=nginx&kind=helm&sort=size&dir=asc&page=2&size=100')).toEqual({
       searchQuery: 'nginx',
+      kindFilter: 'helm',
       sort: 'size',
       sortDirection: 'asc',
       page: 2,
@@ -23,8 +24,8 @@ describe('parseCatalogParams', () => {
   });
 
   it('drops invalid values so they fall back to defaults', () => {
-    // bogus sort field, bad direction, negative page, unsupported size
-    expect(parseCatalogParams('?sort=bogus&dir=sideways&page=-1&size=33')).toEqual({});
+    // bogus kind, sort field, bad direction, negative page, unsupported size
+    expect(parseCatalogParams('?kind=unknown&sort=bogus&dir=sideways&page=-1&size=33')).toEqual({});
   });
 
   it('treats an empty q as absent', () => {
@@ -41,9 +42,10 @@ describe('serializeCatalogParams', () => {
     const state: CatalogUrlState = {
       ...CATALOG_DEFAULTS,
       searchQuery: 'app',
+      kindFilter: 'security',
       sort: 'name',
     };
-    expect(serializeCatalogParams(state).toString()).toBe('q=app&sort=name');
+    expect(serializeCatalogParams(state).toString()).toBe('q=app&kind=security&sort=name');
   });
 });
 
@@ -51,6 +53,7 @@ describe('round-trip', () => {
   it('parse(serialize(state)) reconstructs a non-default state', () => {
     const state: CatalogUrlState = {
       searchQuery: 'redis',
+      kindFilter: 'artifact',
       sort: 'tags',
       sortDirection: 'asc',
       page: 3,

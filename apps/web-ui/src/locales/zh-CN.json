@@ -98,6 +98,7 @@
     "latestTag": "最新标签",
     "latestTagHelp": "优先使用 latest，其次选择版本号最高的 SemVer 标签。没有 SemVer 标签时，取按字典序排列的最后一个标签。大小、创建时间和架构取自所选标签对应的镜像。",
     "tagCount": "标签数",
+    "filterByType": "按制品类型筛选",
     "noMatches": "未找到匹配的镜像。",
     "empty": "暂无镜像。",
     "loadError": "无法加载镜像列表。"
@@ -137,6 +138,13 @@
     }
   },
   "artifact": {
+    "filter": {
+      "all": "全部类型",
+      "image": "容器镜像",
+      "helm": "Helm Chart",
+      "security": "安全与元数据",
+      "artifact": "OCI 制品"
+    },
     "kind": {
       "image": "容器镜像",
       "helm": "Helm Chart",
