@@ -2,6 +2,22 @@
 
 本文件记录 Dockery 的所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/),版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.13.0] - 2026-12-17
+
+### 修复
+
+- **registry**: backfill legacy artifact kinds on boot, skip non-image config fetches, and tighten Helm pull tags
+
+### 新增
+
+- **ui**: add artifact type filter to Catalog with URL state persistence
+- **api**: support artifact kind group filtering in registry overview
+- **ui**: display 4-group artifact icons, 7-kind detail badges, and full pull commands
+- **api**: expose artifact metadata and env-driven registry host in registry APIs
+- **api**: store artifact kind/type in repo_meta cache and skip accessory tags
+- **api**: classify OCI manifest artifact kinds in registryfetch
+
+
 ## [0.12.0] - 2026-12-14
 
 ### 修复
