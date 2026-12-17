@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ var ProviderSet = wire.NewSet(
 	NewWebhookSecret,
 	NewRegistryUpstreamURL,
 	NewRegistryAuthRealm,
+	NewRegistryPublicHost,
 	NewRegistryFetchClient,
 	NewRepoMetaUsecase,
 	NewRegistryPolicyBiz,
@@ -64,6 +66,12 @@ type RegistryUpstreamURL string
 // TagGuard when it needs to emit its own Bearer challenge.
 type RegistryAuthRealm string
 
+// RegistryPublicHost is the registry authority (`host` or `host:port`,
+// plus optional subpath prefix) derived strictly from the DOCKERY_PUBLIC_URL
+// environment variable. Empty when DOCKERY_PUBLIC_URL is unset so the Web UI
+// cleanly degrades to hostless pull references.
+type RegistryPublicHost string
+
 // NewRegistryUpstreamURL resolves the upstream base URL from conf with
 // a sane container default.
 func NewRegistryUpstreamURL(c *conf.Dockery) RegistryUpstreamURL {
@@ -85,6 +93,39 @@ func NewRegistryAuthRealm(c *conf.Dockery) RegistryAuthRealm {
 		return RegistryAuthRealm(publicURL + "/token")
 	}
 	return ""
+}
+
+// NewRegistryPublicHost extracts the public registry host strictly from
+// DOCKERY_PUBLIC_URL (never YAML or request headers). Returns "" when unset.
+func NewRegistryPublicHost() RegistryPublicHost {
+	return RegistryPublicHost(ParsePublicHost(os.Getenv("DOCKERY_PUBLIC_URL")))
+}
+
+// ParsePublicHost turns a DOCKERY_PUBLIC_URL value (e.g.
+// `https://registry.example.com` or `http://localhost:5001`) into the
+// host[:port] prefix used in `docker pull` / `helm pull oci://` / `oras pull`.
+// Bare `host[:port]` inputs without a scheme are also accepted.
+func ParsePublicHost(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" {
+			return ""
+		}
+		return u.Host
+	}
+	s = strings.TrimRight(s, "/")
+	if s == "" {
+		return ""
+	}
+	// Bare host or host:port (strip any accidental trailing path).
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		s = s[:i]
+	}
+	return s
 }
 
 // NewRegistryFetchClient wires a *registryfetch.Client for components

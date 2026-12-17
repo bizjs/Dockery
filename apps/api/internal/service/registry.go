@@ -46,9 +46,10 @@ type RegistryService struct {
 	// passthrough (forward method) mints its own per-request token
 	// because it preserves upstream headers — that's a different shape
 	// from what registryfetch.Client offers.
-	fetcher  *registryfetch.Client
-	upstream string
-	client   *http.Client
+	fetcher    *registryfetch.Client
+	upstream   string
+	publicHost string
+	client     *http.Client
 }
 
 // NewRegistryService wires the proxy. Upstream comes from conf so dev
@@ -62,6 +63,7 @@ func NewRegistryService(
 	meta *biz.RepoMetaUsecase,
 	fetcher *registryfetch.Client,
 	upstream biz.RegistryUpstreamURL,
+	publicHost biz.RegistryPublicHost,
 ) *RegistryService {
 	return &RegistryService{
 		perms:       perms,
@@ -71,6 +73,7 @@ func NewRegistryService(
 		meta:        meta,
 		fetcher:     fetcher,
 		upstream:    string(upstream),
+		publicHost:  string(publicHost),
 		client:      &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -148,6 +151,8 @@ type OverviewItem struct {
 	Size         int64              `json:"size"`
 	Created      string             `json:"created,omitempty"`
 	Platforms    []OverviewPlatform `json:"platforms,omitempty"`
+	ArtifactKind string             `json:"artifact_kind"`
+	ArtifactType string             `json:"artifact_type,omitempty"`
 	PullCount    int64              `json:"pull_count"`
 	LastPulledAt *int64             `json:"last_pulled_at,omitempty"`
 	RefreshedAt  int64              `json:"refreshed_at"`
@@ -155,10 +160,11 @@ type OverviewItem struct {
 
 // OverviewResponse is paginated.
 type OverviewResponse struct {
-	Items    []OverviewItem `json:"items"`
-	Total    int            `json:"total"`
-	Page     int            `json:"page"`
-	PageSize int            `json:"page_size"`
+	Items        []OverviewItem `json:"items"`
+	Total        int            `json:"total"`
+	Page         int            `json:"page"`
+	PageSize     int            `json:"page_size"`
+	RegistryHost string         `json:"registry_host,omitempty"`
 }
 
 // Overview returns the cached RepoMeta rows that the session user is
@@ -209,7 +215,7 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 		if err != nil {
 			return httpapi.ErrInternal.WithCause(err)
 		}
-		return httpapi.Success(ctx, toOverviewResponse(bizPage, page, pageSize))
+		return httpapi.Success(ctx, toOverviewResponse(bizPage, page, pageSize, s.publicHost))
 	}
 
 	// Pattern-restricted path: segment-aware globs (e.g. `alice/*`
@@ -260,10 +266,11 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 	}
 	end := start + min(pageSize, total-start)
 	out := OverviewResponse{
-		Items:    make([]OverviewItem, 0, end-start),
-		Total:    total,
-		Page:     page,
-		PageSize: pageSize,
+		Items:        make([]OverviewItem, 0, end-start),
+		Total:        total,
+		Page:         page,
+		PageSize:     pageSize,
+		RegistryHost: s.publicHost,
 	}
 	for _, m := range items[start:end] {
 		out.Items = append(out.Items, toOverviewItem(m))
@@ -309,7 +316,7 @@ func clampNonNeg(n int) int {
 	return n
 }
 
-func toOverviewResponse(p *biz.OverviewPage, page, pageSize int) OverviewResponse {
+func toOverviewResponse(p *biz.OverviewPage, page, pageSize int, publicHost string) OverviewResponse {
 	if pageSize <= 0 {
 		pageSize = 50
 	}
@@ -320,10 +327,11 @@ func toOverviewResponse(p *biz.OverviewPage, page, pageSize int) OverviewRespons
 		page = 0
 	}
 	out := OverviewResponse{
-		Items:    make([]OverviewItem, 0, len(p.Items)),
-		Total:    p.Total,
-		Page:     page,
-		PageSize: pageSize,
+		Items:        make([]OverviewItem, 0, len(p.Items)),
+		Total:        p.Total,
+		Page:         page,
+		PageSize:     pageSize,
+		RegistryHost: publicHost,
 	}
 	for _, m := range p.Items {
 		out.Items = append(out.Items, toOverviewItem(m))
@@ -340,6 +348,10 @@ func toOverviewItem(m *biz.RepoMeta) OverviewItem {
 			Variant:      p.Variant,
 		})
 	}
+	kind := m.ArtifactKind
+	if kind == "" {
+		kind = registryfetch.ArtifactKindImage
+	}
 	return OverviewItem{
 		Repo:         m.Repo,
 		LatestTag:    m.LatestTag,
@@ -347,6 +359,8 @@ func toOverviewItem(m *biz.RepoMeta) OverviewItem {
 		Size:         m.Size,
 		Created:      m.Created,
 		Platforms:    platforms,
+		ArtifactKind: kind,
+		ArtifactType: m.ArtifactType,
 		PullCount:    m.PullCount,
 		LastPulledAt: m.LastPulledAt,
 		RefreshedAt:  m.RefreshedAt,
@@ -514,6 +528,8 @@ type TagDetail struct {
 	ImageName    string            `json:"imageName"`
 	Tag          string            `json:"tag"`
 	Digest       string            `json:"digest"`
+	ArtifactKind string            `json:"artifactKind"`
+	ArtifactType string            `json:"artifactType,omitempty"`
 	Size         int64             `json:"size"`
 	Created      string            `json:"created,omitempty"`
 	Architecture string            `json:"architecture,omitempty"`
@@ -532,7 +548,8 @@ type TagDetail struct {
 // TagDetailsResponse wraps the list in an object so the envelope can
 // grow fields later without breaking the client.
 type TagDetailsResponse struct {
-	Items []TagDetail `json:"items"`
+	Items        []TagDetail `json:"items"`
+	RegistryHost string      `json:"registryHost,omitempty"`
 }
 
 // imageConfig is the subset of the image config blob the UI renders.
@@ -593,7 +610,7 @@ func (s *RegistryService) TagDetails(ctx *echo.Context) error {
 	}
 	wg.Wait()
 
-	return httpapi.Success(ctx, TagDetailsResponse{Items: items})
+	return httpapi.Success(ctx, TagDetailsResponse{Items: items, RegistryHost: s.publicHost})
 }
 
 // buildTagDetail resolves one tag to its TagDetail. Best-effort: a tag
@@ -602,12 +619,18 @@ func (s *RegistryService) TagDetails(ctx *echo.Context) error {
 // fails the whole page. childSem bounds the per-platform child fetches
 // across the whole request (see TagDetails).
 func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, childSem chan struct{}) TagDetail {
-	d := TagDetail{ImageName: repo, Tag: tag}
+	d := TagDetail{
+		ImageName:    repo,
+		Tag:          tag,
+		ArtifactKind: registryfetch.ArtifactKindImage,
+	}
 	m, err := s.fetcher.Manifest(ctx, repo, tag)
 	if err != nil {
 		return d
 	}
 	d.Digest = m.Digest
+	d.ArtifactKind, d.ArtifactType = registryfetch.ClassifyArtifact(m)
+	annotationCreated := m.CreatedAnnotation()
 
 	// Multi-arch: no config/layers of its own — surface the per-platform
 	// list and the sum of real per-platform sizes, plus the latest build
@@ -653,6 +676,9 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 				latestCreated = metas[i].Created
 			}
 		}
+		if latestCreated == "" {
+			latestCreated = annotationCreated
+		}
 		d.Size = total
 		d.Created = latestCreated
 		d.Platforms = platforms
@@ -667,20 +693,26 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 		d.Size += l.Size
 	}
 	d.Layers = len(m.Layers)
-	if m.Config == nil || m.Config.Digest == "" {
+	if m.Config == nil || m.Config.Digest == "" || m.Config.MediaType == registryfetch.MediaTypeOCIEmpty {
+		d.Created = annotationCreated
 		return d
 	}
 	d.ID = m.Config.Digest
 
 	raw, err := s.fetcher.ConfigBlobRaw(ctx, repo, m.Config.Digest)
 	if err != nil {
+		d.Created = annotationCreated
 		return d
 	}
 	var cfg imageConfig
 	if err := json.Unmarshal(raw, &cfg); err != nil {
+		d.Created = annotationCreated
 		return d
 	}
 	d.Created = cfg.Created
+	if d.Created == "" {
+		d.Created = annotationCreated
+	}
 	d.Architecture = cfg.Architecture
 	d.Os = cfg.Os
 	d.Cmd = cfg.Config.Cmd
@@ -1008,9 +1040,7 @@ func (s *RegistryService) resolveDigest(ctx *echo.Context, name, tag string) (st
 		return "", httpapi.ErrInternal.WithCause(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept",
-		"application/vnd.oci.image.manifest.v1+json,"+
-			"application/vnd.docker.distribution.manifest.v2+json")
+	req.Header.Set("Accept", registryfetch.ManifestAcceptHeader)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", httpapi.ErrInternal.WithCause(err)
