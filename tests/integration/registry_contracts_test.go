@@ -304,3 +304,154 @@ func TestRegistryProxyRejectsOversizedUpstreamResponses(t *testing.T) {
 	resp := admin.Send(t, http.MethodGet, "/api/registry/org/team/app/blobs/sha256:oversized", nil, nil, http.StatusRequestEntityTooLarge)
 	assertBusinessError(t, resp, 41300)
 }
+
+func TestRegistryArtifactClassificationAndEnvDrivenPublicHost(t *testing.T) {
+	const (
+		helmRepo    = "charts/redis"
+		helmCreated = "2026-12-17T02:30:00Z"
+		emptyDigest = "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+	)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v2/" + helmRepo + "/tags/list":
+			writeJSON(w, map[string]any{
+				"name": helmRepo,
+				"tags": []string{"19.1.0", "sha256-deadbeef.sig", "19.1.0.sbom"},
+			})
+		case "/v2/" + helmRepo + "/manifests/19.1.0":
+			w.Header().Set("Docker-Content-Digest", digestOne)
+			writeJSON(w, map[string]any{
+				"schemaVersion": 2,
+				"mediaType":     manifestType,
+				"annotations":   map[string]string{"org.opencontainers.image.created": helmCreated},
+				"config": map[string]any{
+					"mediaType": "application/vnd.cncf.helm.config.v1+json",
+					"digest":    configDigest,
+					"size":      150,
+				},
+				"layers": []map[string]any{
+					{
+						"mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+						"digest":    digestTwo,
+						"size":      4096,
+					},
+				},
+			})
+		case "/v2/" + helmRepo + "/blobs/" + configDigest:
+			writeJSON(w, map[string]any{"name": "redis", "version": "19.1.0"})
+		case "/v2/" + helmRepo + "/manifests/sha256-deadbeef.sig":
+			w.Header().Set("Docker-Content-Digest", digestTwo)
+			writeJSON(w, map[string]any{
+				"schemaVersion": 2,
+				"mediaType":     manifestType,
+				"config": map[string]any{
+					"mediaType": "application/vnd.oci.image.config.v1+json",
+					"digest":    configDigest,
+					"size":      50,
+				},
+				"layers": []map[string]any{
+					{
+						"mediaType": "application/vnd.dev.cosign.simplesigning.v1+json",
+						"digest":    digestOne,
+						"size":      250,
+					},
+				},
+			})
+		case "/v2/" + helmRepo + "/manifests/19.1.0.sbom":
+			w.Header().Set("Docker-Content-Digest", emptyDigest)
+			writeJSON(w, map[string]any{
+				"schemaVersion": 2,
+				"mediaType":     manifestType,
+				"artifactType":  "application/vnd.cyclonedx+json",
+				"config": map[string]any{
+					"mediaType": "application/vnd.oci.empty.v1+json",
+					"digest":    emptyDigest,
+					"size":      2,
+				},
+				"layers": []map[string]any{
+					{
+						"mediaType": "application/vnd.cyclonedx+json",
+						"digest":    digestOne,
+						"size":      900,
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	// 1. Configured DOCKERY_PUBLIC_URL → registry_host / registryHost is derived from env.
+	f := newFixture(t, upstream.URL)
+	f.env = []string{"DOCKERY_PUBLIC_URL=https://registry.acme.example:8443/"}
+	stop := f.start(t, testkit.AdminPassword)
+	admin := testkit.NewClient(t, "http://"+f.address)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+
+	notifications(t, f, admin)(notification("helm-push", "push", helmRepo, manifestType))
+
+	type overviewRow struct {
+		Repo         string `json:"repo"`
+		LatestTag    string `json:"latest_tag"`
+		ArtifactKind string `json:"artifact_kind"`
+		ArtifactType string `json:"artifact_type"`
+		Created      string `json:"created"`
+	}
+	type overviewView struct {
+		Items        []overviewRow `json:"items"`
+		RegistryHost string        `json:"registry_host"`
+	}
+
+	testkit.Await(t, 8*time.Second, "helm chart overview row with artifact_kind=helm", func() bool {
+		ov := testkit.Data[overviewView](t, admin.Send(t, http.MethodGet, "/api/registry/overview", nil, nil, http.StatusOK))
+		return ov.RegistryHost == "registry.acme.example:8443" &&
+			len(ov.Items) == 1 &&
+			ov.Items[0].Repo == helmRepo &&
+			ov.Items[0].LatestTag == "19.1.0" &&
+			ov.Items[0].ArtifactKind == "helm" &&
+			ov.Items[0].ArtifactType == "application/vnd.cncf.helm.config.v1+json" &&
+			ov.Items[0].Created == helmCreated
+	})
+
+	type tagRow struct {
+		Tag          string `json:"tag"`
+		ArtifactKind string `json:"artifactKind"`
+		ArtifactType string `json:"artifactType"`
+	}
+	type tagDetailsView struct {
+		Items        []tagRow `json:"items"`
+		RegistryHost string   `json:"registryHost"`
+	}
+	td := testkit.Data[tagDetailsView](t, admin.Send(t, http.MethodGet, "/api/registry/"+helmRepo+"/tags/details", nil, nil, http.StatusOK))
+	if td.RegistryHost != "registry.acme.example:8443" || len(td.Items) != 3 {
+		t.Fatalf("unexpected tag details envelope: %+v", td)
+	}
+	gotKinds := map[string]string{}
+	for _, item := range td.Items {
+		gotKinds[item.Tag] = item.ArtifactKind
+	}
+	if gotKinds["19.1.0"] != "helm" || gotKinds["sha256-deadbeef.sig"] != "signature" || gotKinds["19.1.0.sbom"] != "sbom" {
+		t.Fatalf("per-tag artifact classification mismatch: %+v", gotKinds)
+	}
+
+	// 2. Restart with DOCKERY_PUBLIC_URL unset (even though YAML has token.public_url) → degrades to empty host.
+	stop()
+	f.env = []string{"DOCKERY_PUBLIC_URL="}
+	f.start(t, "")
+	admin = testkit.NewClient(t, "http://"+f.address)
+	testkit.Login(t, admin, "admin", testkit.AdminPassword)
+
+	ovNoHost := testkit.Data[overviewView](t, admin.Send(t, http.MethodGet, "/api/registry/overview", nil, nil, http.StatusOK))
+	if ovNoHost.RegistryHost != "" {
+		t.Fatalf("expected empty registry_host when DOCKERY_PUBLIC_URL is unset, got %q", ovNoHost.RegistryHost)
+	}
+	tdNoHost := testkit.Data[tagDetailsView](t, admin.Send(t, http.MethodGet, "/api/registry/"+helmRepo+"/tags/details", nil, nil, http.StatusOK))
+	if tdNoHost.RegistryHost != "" {
+		t.Fatalf("expected empty registryHost when DOCKERY_PUBLIC_URL is unset, got %q", tdNoHost.RegistryHost)
+	}
+}
