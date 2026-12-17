@@ -71,6 +71,11 @@ var (
 				Columns: []*schema.Column{RepoMetaColumns[1]},
 			},
 			{
+				Name:    "repometa_artifact_kind",
+				Unique:  false,
+				Columns: []*schema.Column{RepoMetaColumns[7]},
+			},
+			{
 				Name:    "repometa_size",
 				Unique:  false,
 				Columns: []*schema.Column{RepoMetaColumns[4]},

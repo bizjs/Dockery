@@ -176,6 +176,7 @@ type OverviewResponse struct {
 //
 // Query params:
 //   - q          — substring match on repo name (case-insensitive)
+//   - kind       — 4-group filter (`image` | `helm` | `security` | `artifact`) or exact 7-way kind
 //   - sort       — name | updated | size | tags  (default name)
 //   - direction  — asc | desc  (default depends on sort column)
 //   - page       — 0-based (default 0)
@@ -184,6 +185,7 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 	user := sessionIdentity(ctx.Request().Context())
 
 	q := strings.TrimSpace(ctx.QueryParam("q"))
+	artifactKinds := parseArtifactKindsFilter(ctx.QueryParam("kind"))
 	sortName := ctx.QueryParam("sort")
 	direction := ctx.QueryParam("direction")
 	page := queryIntDefault(ctx, "page", 0)
@@ -206,11 +208,12 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 	// large registries without loading every row into process memory.
 	if user.Role == "admin" || len(patterns) == 0 {
 		bizPage, err := s.meta.QueryPage(ctx.Request().Context(), biz.OverviewFilter{
-			Query:     q,
-			Sort:      parseSort(sortName),
-			Direction: parseDirection(direction, sortName),
-			Page:      clampNonNeg(page),
-			PageSize:  pageSize,
+			Query:         q,
+			ArtifactKinds: artifactKinds,
+			Sort:          parseSort(sortName),
+			Direction:     parseDirection(direction, sortName),
+			Page:          clampNonNeg(page),
+			PageSize:      pageSize,
 		})
 		if err != nil {
 			return httpapi.ErrInternal.WithCause(err)
@@ -228,6 +231,9 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 		return httpapi.ErrInternal.WithCause(err)
 	}
 	items = filterMetaByPatterns(items, patterns)
+	if len(artifactKinds) > 0 {
+		items = filterMetaByKinds(items, artifactKinds)
+	}
 	if q != "" {
 		lower := strings.ToLower(q)
 		filtered := make([]*biz.RepoMeta, 0, len(items))
@@ -276,6 +282,56 @@ func (s *RegistryService) Overview(ctx *echo.Context) error {
 		out.Items = append(out.Items, toOverviewItem(m))
 	}
 	return httpapi.Success(ctx, out)
+}
+
+// parseArtifactKindsFilter maps the `kind` query param (either one of the
+// 4 UI icon groups or one of the 7 fine-grained artifact kinds) to the exact
+// set of stored `artifact_kind` values. Empty or unknown values return nil
+// ("show all") so malformed URLs degrade safely instead of 400ing.
+func parseArtifactKindsFilter(raw string) []string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case registryfetch.ArtifactKindImage:
+		return []string{registryfetch.ArtifactKindImage}
+	case registryfetch.ArtifactKindHelm:
+		return []string{registryfetch.ArtifactKindHelm}
+	case "security":
+		return []string{
+			registryfetch.ArtifactKindSignature,
+			registryfetch.ArtifactKindAttestation,
+			registryfetch.ArtifactKindSBOM,
+		}
+	case registryfetch.ArtifactKindArtifact:
+		// UI 4-group "artifact" bucket covers both generic OCI artifacts and Wasm.
+		return []string{
+			registryfetch.ArtifactKindWasm,
+			registryfetch.ArtifactKindArtifact,
+		}
+	case registryfetch.ArtifactKindSignature,
+		registryfetch.ArtifactKindAttestation,
+		registryfetch.ArtifactKindSBOM,
+		registryfetch.ArtifactKindWasm:
+		return []string{strings.ToLower(strings.TrimSpace(raw))}
+	default:
+		return nil
+	}
+}
+
+func filterMetaByKinds(items []*biz.RepoMeta, kinds []string) []*biz.RepoMeta {
+	allowed := make(map[string]struct{}, len(kinds))
+	for _, k := range kinds {
+		allowed[k] = struct{}{}
+	}
+	out := make([]*biz.RepoMeta, 0, len(items))
+	for _, m := range items {
+		k := m.ArtifactKind
+		if k == "" {
+			k = registryfetch.ArtifactKindImage
+		}
+		if _, ok := allowed[k]; ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // parseSort maps the `sort` query param to the biz enum. Unknown values

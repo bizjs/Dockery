@@ -105,3 +105,40 @@ func TestBuildTagDetailClassifiesArtifactAndReadsAnnotationCreated(t *testing.T)
 		t.Errorf("Digest = %q, want sha256:sbomdigest", detail.Digest)
 	}
 }
+
+func TestParseArtifactKindsFilterAndFilterMetaByKinds(t *testing.T) {
+	if got := parseArtifactKindsFilter(""); got != nil {
+		t.Fatalf("empty filter = %v, want nil", got)
+	}
+	if got := parseArtifactKindsFilter("all"); got != nil {
+		t.Fatalf("all filter = %v, want nil", got)
+	}
+	if got := parseArtifactKindsFilter("security"); len(got) != 3 {
+		t.Fatalf("security filter = %v, want 3 kinds", got)
+	}
+	if got := parseArtifactKindsFilter("artifact"); len(got) != 2 {
+		t.Fatalf("artifact filter = %v, want wasm + artifact", got)
+	}
+	if got := parseArtifactKindsFilter("wasm"); len(got) != 1 || got[0] != "wasm" {
+		t.Fatalf("wasm filter = %v, want [wasm]", got)
+	}
+
+	rows := []*biz.RepoMeta{
+		{Repo: "app/web", ArtifactKind: ""},
+		{Repo: "charts/nginx", ArtifactKind: "helm"},
+		{Repo: "sec/sbom", ArtifactKind: "sbom"},
+		{Repo: "mod/plugin", ArtifactKind: "wasm"},
+	}
+	sec := filterMetaByKinds(rows, parseArtifactKindsFilter("security"))
+	if len(sec) != 1 || sec[0].Repo != "sec/sbom" {
+		t.Fatalf("filterMetaByKinds(security) = %+v", sec)
+	}
+	art := filterMetaByKinds(rows, parseArtifactKindsFilter("artifact"))
+	if len(art) != 1 || art[0].Repo != "mod/plugin" {
+		t.Fatalf("filterMetaByKinds(artifact) = %+v", art)
+	}
+	img := filterMetaByKinds(rows, parseArtifactKindsFilter("image"))
+	if len(img) != 1 || img[0].Repo != "app/web" {
+		t.Fatalf("filterMetaByKinds(image) = %+v", img)
+	}
+}

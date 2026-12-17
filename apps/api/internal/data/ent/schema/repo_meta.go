@@ -67,9 +67,10 @@ func (RepoMeta) Fields() []ent.Field {
 func (RepoMeta) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("repo").Unique(),
-		// Sort columns used by /api/registry/overview. Each index
-		// lets SQLite do the ORDER BY with a single pass over the
+		// Sort & filter columns used by /api/registry/overview. Each index
+		// lets SQLite do the WHERE / ORDER BY with a single pass over the
 		// index instead of a full table scan + in-memory sort.
+		index.Fields("artifact_kind"),
 		index.Fields("size"),
 		index.Fields("created"),
 		index.Fields("tag_count"),

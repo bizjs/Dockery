@@ -58,6 +58,9 @@ type OverviewFilter struct {
 	// Query is a case-insensitive substring match on repo name.
 	// Empty string = no search filter.
 	Query string
+	// ArtifactKinds restricts results to rows whose `artifact_kind` is in
+	// this set. Empty slice = no type filter (all kinds).
+	ArtifactKinds []string
 	// Sort is which column to ORDER BY.
 	Sort OverviewSort
 	// Direction is asc/desc. Sort is stabilized by a secondary repo-asc
