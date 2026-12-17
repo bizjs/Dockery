@@ -79,6 +79,16 @@ func Created(v string) predicate.RepoMeta {
 	return predicate.RepoMeta(sql.FieldEQ(FieldCreated, v))
 }
 
+// ArtifactKind applies equality check predicate on the "artifact_kind" field. It's identical to ArtifactKindEQ.
+func ArtifactKind(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEQ(FieldArtifactKind, v))
+}
+
+// ArtifactType applies equality check predicate on the "artifact_type" field. It's identical to ArtifactTypeEQ.
+func ArtifactType(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEQ(FieldArtifactType, v))
+}
+
 // PullCount applies equality check predicate on the "pull_count" field. It's identical to PullCountEQ.
 func PullCount(v int64) predicate.RepoMeta {
 	return predicate.RepoMeta(sql.FieldEQ(FieldPullCount, v))
@@ -397,6 +407,146 @@ func PlatformsIsNil() predicate.RepoMeta {
 // PlatformsNotNil applies the NotNil predicate on the "platforms" field.
 func PlatformsNotNil() predicate.RepoMeta {
 	return predicate.RepoMeta(sql.FieldNotNull(FieldPlatforms))
+}
+
+// ArtifactKindEQ applies the EQ predicate on the "artifact_kind" field.
+func ArtifactKindEQ(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEQ(FieldArtifactKind, v))
+}
+
+// ArtifactKindNEQ applies the NEQ predicate on the "artifact_kind" field.
+func ArtifactKindNEQ(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldNEQ(FieldArtifactKind, v))
+}
+
+// ArtifactKindIn applies the In predicate on the "artifact_kind" field.
+func ArtifactKindIn(vs ...string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldIn(FieldArtifactKind, vs...))
+}
+
+// ArtifactKindNotIn applies the NotIn predicate on the "artifact_kind" field.
+func ArtifactKindNotIn(vs ...string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldNotIn(FieldArtifactKind, vs...))
+}
+
+// ArtifactKindGT applies the GT predicate on the "artifact_kind" field.
+func ArtifactKindGT(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldGT(FieldArtifactKind, v))
+}
+
+// ArtifactKindGTE applies the GTE predicate on the "artifact_kind" field.
+func ArtifactKindGTE(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldGTE(FieldArtifactKind, v))
+}
+
+// ArtifactKindLT applies the LT predicate on the "artifact_kind" field.
+func ArtifactKindLT(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldLT(FieldArtifactKind, v))
+}
+
+// ArtifactKindLTE applies the LTE predicate on the "artifact_kind" field.
+func ArtifactKindLTE(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldLTE(FieldArtifactKind, v))
+}
+
+// ArtifactKindContains applies the Contains predicate on the "artifact_kind" field.
+func ArtifactKindContains(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldContains(FieldArtifactKind, v))
+}
+
+// ArtifactKindHasPrefix applies the HasPrefix predicate on the "artifact_kind" field.
+func ArtifactKindHasPrefix(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldHasPrefix(FieldArtifactKind, v))
+}
+
+// ArtifactKindHasSuffix applies the HasSuffix predicate on the "artifact_kind" field.
+func ArtifactKindHasSuffix(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldHasSuffix(FieldArtifactKind, v))
+}
+
+// ArtifactKindEqualFold applies the EqualFold predicate on the "artifact_kind" field.
+func ArtifactKindEqualFold(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEqualFold(FieldArtifactKind, v))
+}
+
+// ArtifactKindContainsFold applies the ContainsFold predicate on the "artifact_kind" field.
+func ArtifactKindContainsFold(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldContainsFold(FieldArtifactKind, v))
+}
+
+// ArtifactTypeEQ applies the EQ predicate on the "artifact_type" field.
+func ArtifactTypeEQ(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEQ(FieldArtifactType, v))
+}
+
+// ArtifactTypeNEQ applies the NEQ predicate on the "artifact_type" field.
+func ArtifactTypeNEQ(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldNEQ(FieldArtifactType, v))
+}
+
+// ArtifactTypeIn applies the In predicate on the "artifact_type" field.
+func ArtifactTypeIn(vs ...string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldIn(FieldArtifactType, vs...))
+}
+
+// ArtifactTypeNotIn applies the NotIn predicate on the "artifact_type" field.
+func ArtifactTypeNotIn(vs ...string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldNotIn(FieldArtifactType, vs...))
+}
+
+// ArtifactTypeGT applies the GT predicate on the "artifact_type" field.
+func ArtifactTypeGT(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldGT(FieldArtifactType, v))
+}
+
+// ArtifactTypeGTE applies the GTE predicate on the "artifact_type" field.
+func ArtifactTypeGTE(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldGTE(FieldArtifactType, v))
+}
+
+// ArtifactTypeLT applies the LT predicate on the "artifact_type" field.
+func ArtifactTypeLT(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldLT(FieldArtifactType, v))
+}
+
+// ArtifactTypeLTE applies the LTE predicate on the "artifact_type" field.
+func ArtifactTypeLTE(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldLTE(FieldArtifactType, v))
+}
+
+// ArtifactTypeContains applies the Contains predicate on the "artifact_type" field.
+func ArtifactTypeContains(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldContains(FieldArtifactType, v))
+}
+
+// ArtifactTypeHasPrefix applies the HasPrefix predicate on the "artifact_type" field.
+func ArtifactTypeHasPrefix(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldHasPrefix(FieldArtifactType, v))
+}
+
+// ArtifactTypeHasSuffix applies the HasSuffix predicate on the "artifact_type" field.
+func ArtifactTypeHasSuffix(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldHasSuffix(FieldArtifactType, v))
+}
+
+// ArtifactTypeIsNil applies the IsNil predicate on the "artifact_type" field.
+func ArtifactTypeIsNil() predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldIsNull(FieldArtifactType))
+}
+
+// ArtifactTypeNotNil applies the NotNil predicate on the "artifact_type" field.
+func ArtifactTypeNotNil() predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldNotNull(FieldArtifactType))
+}
+
+// ArtifactTypeEqualFold applies the EqualFold predicate on the "artifact_type" field.
+func ArtifactTypeEqualFold(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldEqualFold(FieldArtifactType, v))
+}
+
+// ArtifactTypeContainsFold applies the ContainsFold predicate on the "artifact_type" field.
+func ArtifactTypeContainsFold(v string) predicate.RepoMeta {
+	return predicate.RepoMeta(sql.FieldContainsFold(FieldArtifactType, v))
 }
 
 // PullCountEQ applies the EQ predicate on the "pull_count" field.

@@ -40,7 +40,27 @@ const (
 	MediaTypeDockerManifestList     = "application/vnd.docker.distribution.manifest.list.v2+json"
 	MediaTypeOCIImageManifest       = "application/vnd.oci.image.manifest.v1+json"
 	MediaTypeOCIImageIndex          = "application/vnd.oci.image.index.v1+json"
+	MediaTypeOCIEmpty               = "application/vnd.oci.empty.v1+json"
 )
+
+// ArtifactKind is the normalized 7-category classification of an OCI
+// manifest/index. The Web UI maps these 7 detail kinds onto 4 list-level
+// icons while displaying the exact 7-way badge and tailored pull command
+// in the tag detail drawer.
+const (
+	ArtifactKindImage       = "image"
+	ArtifactKindHelm        = "helm"
+	ArtifactKindSignature   = "signature"
+	ArtifactKindAttestation = "attestation"
+	ArtifactKindSBOM        = "sbom"
+	ArtifactKindWasm        = "wasm"
+	ArtifactKindArtifact    = "artifact"
+)
+
+// AnnotationCreated is the standard OCI image-spec annotation carrying an
+// ISO-8601 creation timestamp on manifests that don't store a Docker/OCI
+// image config JSON (e.g. Helm charts and ORAS artifacts).
+const AnnotationCreated = "org.opencontainers.image.created"
 
 // ManifestAcceptHeader lists every manifest mediatype distribution can
 // return so the registry picks the richest format the caller understands
@@ -54,8 +74,10 @@ const ManifestAcceptHeader = MediaTypeOCIImageManifest + "," +
 // multi-arch (image index / manifest list) responses. Caller checks
 // `IsList()` to branch.
 type Manifest struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	MediaType     string `json:"mediaType"`
+	SchemaVersion int               `json:"schemaVersion"`
+	MediaType     string            `json:"mediaType"`
+	ArtifactType  string            `json:"artifactType"`
+	Annotations   map[string]string `json:"annotations"`
 	// Digest is populated from the upstream Docker-Content-Digest response
 	// header (or computed as sha256 of the raw manifest payload when omitted).
 	Digest string `json:"-"`
@@ -80,17 +102,20 @@ func (m *Manifest) IsList() bool {
 
 // Descriptor is one blob reference (either config or layer).
 type Descriptor struct {
-	MediaType string `json:"mediaType"`
-	Size      int64  `json:"size"`
-	Digest    string `json:"digest"`
+	MediaType   string            `json:"mediaType"`
+	Size        int64             `json:"size"`
+	Digest      string            `json:"digest"`
+	Annotations map[string]string `json:"annotations"`
 }
 
 // ManifestListEntry is one row in a manifest list / OCI image index.
 type ManifestListEntry struct {
-	MediaType string   `json:"mediaType"`
-	Digest    string   `json:"digest"`
-	Size      int64    `json:"size"`
-	Platform  Platform `json:"platform"`
+	MediaType    string            `json:"mediaType"`
+	ArtifactType string            `json:"artifactType"`
+	Digest       string            `json:"digest"`
+	Size         int64             `json:"size"`
+	Platform     Platform          `json:"platform"`
+	Annotations  map[string]string `json:"annotations"`
 }
 
 // Platform is the {os, architecture, variant} triple that distinguishes

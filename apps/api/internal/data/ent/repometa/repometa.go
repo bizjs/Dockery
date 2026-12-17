@@ -25,6 +25,10 @@ const (
 	FieldCreated = "created"
 	// FieldPlatforms holds the string denoting the platforms field in the database.
 	FieldPlatforms = "platforms"
+	// FieldArtifactKind holds the string denoting the artifact_kind field in the database.
+	FieldArtifactKind = "artifact_kind"
+	// FieldArtifactType holds the string denoting the artifact_type field in the database.
+	FieldArtifactType = "artifact_type"
 	// FieldPullCount holds the string denoting the pull_count field in the database.
 	FieldPullCount = "pull_count"
 	// FieldLastPulledAt holds the string denoting the last_pulled_at field in the database.
@@ -44,6 +48,8 @@ var Columns = []string{
 	FieldSize,
 	FieldCreated,
 	FieldPlatforms,
+	FieldArtifactKind,
+	FieldArtifactType,
 	FieldPullCount,
 	FieldLastPulledAt,
 	FieldRefreshedAt,
@@ -66,6 +72,8 @@ var (
 	DefaultTagCount int
 	// DefaultSize holds the default value on creation for the "size" field.
 	DefaultSize int64
+	// DefaultArtifactKind holds the default value on creation for the "artifact_kind" field.
+	DefaultArtifactKind string
 	// DefaultPullCount holds the default value on creation for the "pull_count" field.
 	DefaultPullCount int64
 	// DefaultRefreshedAt holds the default value on creation for the "refreshed_at" field.
@@ -105,6 +113,16 @@ func BySize(opts ...sql.OrderTermOption) OrderOption {
 // ByCreated orders the results by the created field.
 func ByCreated(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreated, opts...).ToFunc()
+}
+
+// ByArtifactKind orders the results by the artifact_kind field.
+func ByArtifactKind(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArtifactKind, opts...).ToFunc()
+}
+
+// ByArtifactType orders the results by the artifact_type field.
+func ByArtifactType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArtifactType, opts...).ToFunc()
 }
 
 // ByPullCount orders the results by the pull_count field.

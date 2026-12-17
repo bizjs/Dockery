@@ -218,11 +218,13 @@ CREATE TABLE audit_log (
 CREATE TABLE repo_meta (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   repo           TEXT UNIQUE NOT NULL,
-  latest_tag     TEXT,                            -- 取 meta 用的代表 tag
+  latest_tag     TEXT,                            -- 取 meta 用的代表 tag（优先跳过 .sig/.att/.sbom 等附属标签）
   tag_count      INTEGER NOT NULL DEFAULT 0,
   size           INTEGER NOT NULL DEFAULT 0,      -- config.size + Σ layers.size
-  created        TEXT,                            -- ISO 8601 from config.created
+  created        TEXT,                            -- ISO 8601 from config.created (fallback: org.opencontainers.image.created)
   platforms      TEXT,                            -- JSON: [{os, architecture, variant}]
+  artifact_kind  TEXT NOT NULL DEFAULT 'image',   -- 7 类归一化类型: image/helm/signature/attestation/sbom/wasm/artifact
+  artifact_type  TEXT,                            -- 原始观测到的制品 mediaType
   pull_count     INTEGER NOT NULL DEFAULT 0,
   last_pulled_at INTEGER,                         -- unix seconds, nullable
   refreshed_at   INTEGER NOT NULL                 -- unix seconds; reconciler 用来判断陈旧
@@ -285,8 +287,9 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 | `/api/users/{id}/permissions` | GET/POST | Session + admin | 用户的 repo 权限列表 |
 | `/api/permissions/{id}` | PATCH/DELETE | Session + admin | 单条权限管理 |
 | `/api/registry/catalog` | GET | Session | UI 代理：列 repo |
-| `/api/registry/overview` | GET | Session | Catalog 页一次性拿（repo + 代表 tag 的 size/created/平台），读 `repo_meta` 缓存 |
+| `/api/registry/overview` | GET | Session | Catalog 页一次性拿（repo + 代表 tag 的 size/created/平台/制品类型 + `DOCKERY_PUBLIC_URL` 派生的 `registry_host`），读 `repo_meta` 缓存 |
 | `/api/registry/{name}/tags` | GET | Session | UI 代理：列 tag |
+| `/api/registry/{name}/tags/details` | GET | Session | TagList 页聚合：服务端并发拉取每个 tag 的详情、制品类型及 `registryHost` |
 | `/api/registry/{name}/manifests/{ref}` | GET/DELETE | Session | UI 代理：manifest |
 | `/api/registry/{name}/blobs/{digest}` | GET | Session | UI 代理：config blob |
 | `/api/internal/registry-events` | POST | Bearer（共享密钥） | distribution 回调入口；见 §8.6 |
@@ -494,7 +497,7 @@ Catalog 页 `GET /api/registry/overview` 从 `repo_meta` 表直接读，不再�
 
 **2. Refresh worker**
 
-`biz/RepoMetaUsecase` 用单个 goroutine 处理按仓库去重的刷新任务。`RefreshOne` 拉取 tags，按 `latest`、最高 semver、字典序末位的优先级选代表 tag，再读 manifest 和 config blob。遇到 manifest list 时并发拉取子 manifest，汇总大小和创建时间。刷新把标签数与代表 tag 一起写入 `repo_meta`，标签为空时删除对应行。短退避重试（1s + 3s）后由 reconciler 兜底。
+`biz/RepoMetaUsecase` 用单个 goroutine 处理按仓库去重的刷新任务。`RefreshOne` 拉取 tags，优先跳过 `sha256-*.sig/.att/.sbom/.dockerfile` 附属标签后，按 `latest`、最高 semver、字典序末位的优先级选代表 tag，再读 manifest（分类出 7 类 `artifact_kind` 与原始 `artifact_type`）和 config blob（非镜像制品或无 `config.created` 时回退读取 `org.opencontainers.image.created` 注解）。遇到 manifest list 时并发拉取子 manifest，汇总大小和创建时间。刷新把标签数与代表 tag 一起写入 `repo_meta`，标签为空时删除对应行。短退避重试（1s + 3s）后由 reconciler 兜底。
 
 通过 Web UI 删除 manifest 成功后，API 会把同一仓库加入刷新队列，最多等待 2 秒再返回。等待超时后刷新继续在后台进行。
 

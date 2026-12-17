@@ -835,6 +835,8 @@ type RepoMetaMutation struct {
 	created         *string
 	platforms       *[]schema.PlatformInfo
 	appendplatforms []schema.PlatformInfo
+	artifact_kind   *string
+	artifact_type   *string
 	pull_count      *int64
 	addpull_count   *int64
 	last_pulled_at  *time.Time
@@ -1254,6 +1256,91 @@ func (m *RepoMetaMutation) ResetPlatforms() {
 	delete(m.clearedFields, repometa.FieldPlatforms)
 }
 
+// SetArtifactKind sets the "artifact_kind" field.
+func (m *RepoMetaMutation) SetArtifactKind(s string) {
+	m.artifact_kind = &s
+}
+
+// ArtifactKind returns the value of the "artifact_kind" field in the mutation.
+func (m *RepoMetaMutation) ArtifactKind() (r string, exists bool) {
+	v := m.artifact_kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArtifactKind returns the old "artifact_kind" field's value of the RepoMeta entity.
+// If the RepoMeta object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RepoMetaMutation) OldArtifactKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArtifactKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArtifactKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArtifactKind: %w", err)
+	}
+	return oldValue.ArtifactKind, nil
+}
+
+// ResetArtifactKind resets all changes to the "artifact_kind" field.
+func (m *RepoMetaMutation) ResetArtifactKind() {
+	m.artifact_kind = nil
+}
+
+// SetArtifactType sets the "artifact_type" field.
+func (m *RepoMetaMutation) SetArtifactType(s string) {
+	m.artifact_type = &s
+}
+
+// ArtifactType returns the value of the "artifact_type" field in the mutation.
+func (m *RepoMetaMutation) ArtifactType() (r string, exists bool) {
+	v := m.artifact_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArtifactType returns the old "artifact_type" field's value of the RepoMeta entity.
+// If the RepoMeta object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RepoMetaMutation) OldArtifactType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArtifactType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArtifactType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArtifactType: %w", err)
+	}
+	return oldValue.ArtifactType, nil
+}
+
+// ClearArtifactType clears the value of the "artifact_type" field.
+func (m *RepoMetaMutation) ClearArtifactType() {
+	m.artifact_type = nil
+	m.clearedFields[repometa.FieldArtifactType] = struct{}{}
+}
+
+// ArtifactTypeCleared returns if the "artifact_type" field was cleared in this mutation.
+func (m *RepoMetaMutation) ArtifactTypeCleared() bool {
+	_, ok := m.clearedFields[repometa.FieldArtifactType]
+	return ok
+}
+
+// ResetArtifactType resets all changes to the "artifact_type" field.
+func (m *RepoMetaMutation) ResetArtifactType() {
+	m.artifact_type = nil
+	delete(m.clearedFields, repometa.FieldArtifactType)
+}
+
 // SetPullCount sets the "pull_count" field.
 func (m *RepoMetaMutation) SetPullCount(i int64) {
 	m.pull_count = &i
@@ -1429,7 +1516,7 @@ func (m *RepoMetaMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RepoMetaMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 11)
 	if m.repo != nil {
 		fields = append(fields, repometa.FieldRepo)
 	}
@@ -1447,6 +1534,12 @@ func (m *RepoMetaMutation) Fields() []string {
 	}
 	if m.platforms != nil {
 		fields = append(fields, repometa.FieldPlatforms)
+	}
+	if m.artifact_kind != nil {
+		fields = append(fields, repometa.FieldArtifactKind)
+	}
+	if m.artifact_type != nil {
+		fields = append(fields, repometa.FieldArtifactType)
 	}
 	if m.pull_count != nil {
 		fields = append(fields, repometa.FieldPullCount)
@@ -1477,6 +1570,10 @@ func (m *RepoMetaMutation) Field(name string) (ent.Value, bool) {
 		return m.Created()
 	case repometa.FieldPlatforms:
 		return m.Platforms()
+	case repometa.FieldArtifactKind:
+		return m.ArtifactKind()
+	case repometa.FieldArtifactType:
+		return m.ArtifactType()
 	case repometa.FieldPullCount:
 		return m.PullCount()
 	case repometa.FieldLastPulledAt:
@@ -1504,6 +1601,10 @@ func (m *RepoMetaMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCreated(ctx)
 	case repometa.FieldPlatforms:
 		return m.OldPlatforms(ctx)
+	case repometa.FieldArtifactKind:
+		return m.OldArtifactKind(ctx)
+	case repometa.FieldArtifactType:
+		return m.OldArtifactType(ctx)
 	case repometa.FieldPullCount:
 		return m.OldPullCount(ctx)
 	case repometa.FieldLastPulledAt:
@@ -1560,6 +1661,20 @@ func (m *RepoMetaMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPlatforms(v)
+		return nil
+	case repometa.FieldArtifactKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArtifactKind(v)
+		return nil
+	case repometa.FieldArtifactType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArtifactType(v)
 		return nil
 	case repometa.FieldPullCount:
 		v, ok := value.(int64)
@@ -1660,6 +1775,9 @@ func (m *RepoMetaMutation) ClearedFields() []string {
 	if m.FieldCleared(repometa.FieldPlatforms) {
 		fields = append(fields, repometa.FieldPlatforms)
 	}
+	if m.FieldCleared(repometa.FieldArtifactType) {
+		fields = append(fields, repometa.FieldArtifactType)
+	}
 	if m.FieldCleared(repometa.FieldLastPulledAt) {
 		fields = append(fields, repometa.FieldLastPulledAt)
 	}
@@ -1685,6 +1803,9 @@ func (m *RepoMetaMutation) ClearField(name string) error {
 		return nil
 	case repometa.FieldPlatforms:
 		m.ClearPlatforms()
+		return nil
+	case repometa.FieldArtifactType:
+		m.ClearArtifactType()
 		return nil
 	case repometa.FieldLastPulledAt:
 		m.ClearLastPulledAt()
@@ -1714,6 +1835,12 @@ func (m *RepoMetaMutation) ResetField(name string) error {
 		return nil
 	case repometa.FieldPlatforms:
 		m.ResetPlatforms()
+		return nil
+	case repometa.FieldArtifactKind:
+		m.ResetArtifactKind()
+		return nil
+	case repometa.FieldArtifactType:
+		m.ResetArtifactType()
 		return nil
 	case repometa.FieldPullCount:
 		m.ResetPullCount()

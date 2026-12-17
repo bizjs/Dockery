@@ -13,6 +13,11 @@ import { useState } from 'react';
 import { copyText } from '@bizjs/biz-utils';
 import { toast } from 'sonner';
 import type { ImageInfo } from '@/services/registry.service';
+import { ArtifactBadge } from '@/components/common/ArtifactIcon';
+import {
+  formatPullCommand,
+  normalizeArtifactKind,
+} from '@/components/common/artifact-helpers';
 import { formatPlatform, isRunnablePlatform } from './platforms';
 
 interface TagDetailDrawerProps {
@@ -20,9 +25,16 @@ interface TagDetailDrawerProps {
   onClose: () => void;
   tagInfo: ImageInfo | null;
   imageName: string;
+  registryHost?: string;
 }
 
-export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetailDrawerProps) {
+export function TagDetailDrawer({
+  open,
+  onClose,
+  tagInfo,
+  imageName,
+  registryHost,
+}: TagDetailDrawerProps) {
   const { t, i18n } = useTranslation();
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
@@ -42,7 +54,13 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
     }
   };
 
-  const pullCommand = `docker pull ${imageName}:${tagInfo.tag}`;
+  const artifactKind = normalizeArtifactKind(tagInfo.artifactKind);
+  const pullCommand = formatPullCommand({
+    repo: imageName,
+    tag: tagInfo.tag,
+    kind: artifactKind,
+    registryHost,
+  });
   const runnablePlatforms = (tagInfo.platforms ?? []).filter(isRunnablePlatform);
   const isMultiArch = runnablePlatforms.length > 0;
 
@@ -50,9 +68,12 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
     <Sheet open={open} onOpenChange={onClose}>
       <LocalizedSheetContent closeLabel={t('common.close')} className="w-full sm:max-w-4xl flex flex-col p-0">
         <SheetHeader className="px-6 pr-14 py-4 border-b sticky top-0 bg-background z-10">
-          <SheetTitle className="break-all">
-            {t('tagDetails.title', { reference: `${imageName}:${tagInfo.tag}` })}
-          </SheetTitle>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SheetTitle className="break-all">
+              {t('tagDetails.title', { reference: `${imageName}:${tagInfo.tag}` })}
+            </SheetTitle>
+            <ArtifactBadge kind={artifactKind} rawType={tagInfo.artifactType} />
+          </div>
           <SheetDescription className="sr-only">{t('tagDetails.description')}</SheetDescription>
         </SheetHeader>
 
@@ -188,6 +209,38 @@ export function TagDetailDrawer({ open, onClose, tagInfo, imageName }: TagDetail
               </div>
             </div>
           </div>
+
+          {/* Artifact Media Type (shown for non-image OCI artifacts when raw type is available) */}
+          {artifactKind !== 'image' && tagInfo.artifactType && (
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-muted-foreground">
+                {t('tagDetails.artifactType')}
+              </label>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 px-3 py-2 bg-muted rounded-md text-sm font-mono break-all">
+                  {tagInfo.artifactType}
+                </code>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('common.copyValue', { value: t('tagDetails.artifactType') })}
+                  onClick={() =>
+                    copyToClipboard(
+                      tagInfo.artifactType!,
+                      'artifactType',
+                      i18n.t('tagDetails.artifactType'),
+                    )
+                  }
+                >
+                  {copiedField === 'artifactType' ? (
+                    <Check className="h-4 w-4 text-green-500" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* ID */}
           {tagInfo.id && (

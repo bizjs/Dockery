@@ -53,6 +53,8 @@ var (
 		{Name: "size", Type: field.TypeInt64, Default: 0},
 		{Name: "created", Type: field.TypeString, Nullable: true},
 		{Name: "platforms", Type: field.TypeJSON, Nullable: true},
+		{Name: "artifact_kind", Type: field.TypeString, Default: ""},
+		{Name: "artifact_type", Type: field.TypeString, Nullable: true},
 		{Name: "pull_count", Type: field.TypeInt64, Default: 0},
 		{Name: "last_pulled_at", Type: field.TypeTime, Nullable: true},
 		{Name: "refreshed_at", Type: field.TypeTime},
@@ -67,6 +69,11 @@ var (
 				Name:    "repometa_repo",
 				Unique:  true,
 				Columns: []*schema.Column{RepoMetaColumns[1]},
+			},
+			{
+				Name:    "repometa_artifact_kind",
+				Unique:  false,
+				Columns: []*schema.Column{RepoMetaColumns[7]},
 			},
 			{
 				Name:    "repometa_size",
@@ -86,7 +93,7 @@ var (
 			{
 				Name:    "repometa_refreshed_at",
 				Unique:  false,
-				Columns: []*schema.Column{RepoMetaColumns[9]},
+				Columns: []*schema.Column{RepoMetaColumns[11]},
 			},
 		},
 	}

@@ -4,7 +4,7 @@
  */
 
 import { ViewModelBase } from 'bizify';
-import { listImageTags, deleteImageTag, type ImageInfo } from '@/services/registry.service';
+import { getTagDetails, deleteImageTag, type ImageInfo } from '@/services/registry.service';
 import { compareTags } from './sort';
 
 type SortField = 'tag' | 'size' | 'created';
@@ -49,6 +49,7 @@ function applySort(
 
 interface ViewState {
   image: string;
+  registryHost: string;
   tagList: ImageInfo[];
   loading: boolean;
   error: 'tags.error.load' | 'tags.error.remove' | null;
@@ -76,6 +77,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
   protected $data(): ViewState {
     return {
       image: '',
+      registryHost: '',
       tagList: [],
       loading: true,
       error: null,
@@ -108,7 +110,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
   private async loadTags() {
     try {
       Object.assign(this.data, { loading: true, error: null });
-      const tagList = await listImageTags(this.data.image);
+      const { items: tagList, registryHost } = await getTagDetails(this.data.image);
       // Sort BEFORE committing to state so the table never flashes the
       // upstream order (which is undefined; distribution doesn't sort).
       // The previous two-step "commit then sort" briefly painted the
@@ -117,6 +119,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
       const sorted = applySort(tagList, this.data.sortField, this.data.sortDirection);
       Object.assign(this.data, {
         tagList: sorted,
+        registryHost: registryHost ?? '',
         loading: false,
         page: 0,
         selectedTags: [],

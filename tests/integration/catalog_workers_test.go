@@ -190,8 +190,8 @@ func TestWebhookCanRefreshAfterUpstreamRetriesAreExhausted(t *testing.T) {
 
 func seedCatalogRow(t *testing.T, db *sql.DB, repo, tag, created string, tags int, size int64, refreshed time.Time) {
 	t.Helper()
-	_, err := db.ExecContext(t.Context(), `INSERT INTO repo_meta (repo, latest_tag, tag_count, size, created, refreshed_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, repo, tag, tags, size, created, refreshed)
+	_, err := db.ExecContext(t.Context(), `INSERT INTO repo_meta (repo, latest_tag, tag_count, size, created, artifact_kind, refreshed_at)
+		VALUES (?, ?, ?, ?, ?, 'image', ?)`, repo, tag, tags, size, created, refreshed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,6 +215,13 @@ func TestReconcileReadsEveryPageAndRepairsExistingCache(t *testing.T) {
 	seedCatalogRow(t, db, "team/fresh", "current", "2026-01-01", 1, 10, now)
 	seedCatalogRow(t, db, "team/stale", "v0.0.9", "2026-01-01", 1, 10, now.Add(-25*time.Hour))
 	seedCatalogRow(t, db, "team/vanished", "legacy", "2026-01-01", 1, 10, now)
+	// Also seed a fresh row with empty artifact_kind (simulating an upgraded DB row)
+	// and verify the startup reconciler backfills its artifact classification immediately.
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO repo_meta (repo, latest_tag, tag_count, size, created, artifact_kind, refreshed_at)
+		VALUES ('team/unclassified', 'latest', 1, 10, '2026-01-01', '', ?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	registry.tags["team/unclassified"] = map[string]string{"latest": digestOne}
 	stop()
 	registry.mu.Lock()
 	registry.blockCatalog = false
@@ -224,14 +231,18 @@ func TestReconcileReadsEveryPageAndRepairsExistingCache(t *testing.T) {
 	testkit.Login(t, admin, "admin", testkit.AdminPassword)
 	testkit.Await(t, 10*time.Second, "multi-page registry to replace stale catalog data", func() bool {
 		items := testkit.Catalog(t, admin)
-		return len(items) == 3 && items[0].Repo == "team/fresh" && items[1].Repo == "team/new" &&
-			items[2].Repo == "team/stale" && items[2].Tag == "v0.0.10" && items[2].TagCount == 2
+		registry.mu.Lock()
+		backfilled := registry.reads["team/unclassified"]
+		registry.mu.Unlock()
+		return len(items) == 4 && items[0].Repo == "team/fresh" && items[1].Repo == "team/new" &&
+			items[2].Repo == "team/stale" && items[2].Tag == "v0.0.10" && items[2].TagCount == 2 &&
+			items[3].Repo == "team/unclassified" && backfilled == 1
 	})
 	registry.mu.Lock()
-	freshReads, staleReads := registry.reads["team/fresh"], registry.reads["team/stale"]
+	freshReads, staleReads, backfilledReads := registry.reads["team/fresh"], registry.reads["team/stale"], registry.reads["team/unclassified"]
 	registry.mu.Unlock()
-	if freshReads != 0 || staleReads != 1 {
-		t.Fatalf("unexpected cache refreshes: fresh=%d stale=%d", freshReads, staleReads)
+	if freshReads != 0 || staleReads != 1 || backfilledReads != 1 {
+		t.Fatalf("unexpected cache refreshes: fresh=%d stale=%d backfilled=%d", freshReads, staleReads, backfilledReads)
 	}
 	audit := testkit.Data[struct {
 		Items []struct{ Actor, Action, Target string }

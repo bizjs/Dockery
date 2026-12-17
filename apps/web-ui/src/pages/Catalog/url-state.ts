@@ -11,10 +11,12 @@
  * convention).
  */
 
+import type { OverviewKindFilter } from '@/services/registry.service';
 import type { SortField, SortDirection } from './view-model';
 
 export interface CatalogUrlState {
   searchQuery: string;
+  kindFilter: OverviewKindFilter;
   sort: SortField;
   sortDirection: SortDirection;
   page: number;
@@ -23,6 +25,7 @@ export interface CatalogUrlState {
 
 export const CATALOG_DEFAULTS: CatalogUrlState = {
   searchQuery: '',
+  kindFilter: 'all',
   sort: 'updated',
   sortDirection: 'desc',
   page: 0,
@@ -34,6 +37,13 @@ export const CATALOG_DEFAULTS: CatalogUrlState = {
  *  no matching item, so parse clamps unknown sizes back to the default.
  *  Single source of truth, imported by index.tsx for the dropdown. */
 export const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
+export const KIND_FILTER_OPTIONS: OverviewKindFilter[] = [
+  'all',
+  'image',
+  'helm',
+  'security',
+  'artifact',
+];
 const VALID_SORTS: SortField[] = ['name', 'updated', 'size', 'tags'];
 
 /**
@@ -47,6 +57,11 @@ export function parseCatalogParams(search: string): Partial<CatalogUrlState> {
 
   const q = params.get('q');
   if (q) out.searchQuery = q;
+
+  const kind = params.get('kind');
+  if (kind && (KIND_FILTER_OPTIONS as string[]).includes(kind)) {
+    out.kindFilter = kind as OverviewKindFilter;
+  }
 
   const sort = params.get('sort');
   if (sort && (VALID_SORTS as string[]).includes(sort)) {
@@ -80,6 +95,9 @@ export function parseCatalogParams(search: string): Partial<CatalogUrlState> {
 export function serializeCatalogParams(state: CatalogUrlState): URLSearchParams {
   const params = new URLSearchParams();
   if (state.searchQuery) params.set('q', state.searchQuery);
+  if (state.kindFilter !== CATALOG_DEFAULTS.kindFilter) {
+    params.set('kind', state.kindFilter);
+  }
   if (state.sort !== CATALOG_DEFAULTS.sort) params.set('sort', state.sort);
   if (state.sortDirection !== CATALOG_DEFAULTS.sortDirection) {
     params.set('dir', state.sortDirection);

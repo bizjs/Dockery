@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { formatBinarySize, formatDateTime } from '@/utils';
+import { ArtifactIcon } from '@/components/common/ArtifactIcon';
 import { compactArchLabel } from './platforms';
 import { toast } from 'sonner';
 import { currentUserViewModel } from '@/hooks/use-current-user';
@@ -73,6 +74,17 @@ export default function TagList() {
   const someOnPageSelected =
     !allOnPageSelected && pageTagNames.some((t) => selectedSet.has(t));
 
+  const primaryTag = useMemo(
+    () =>
+      snapshot.tagList.find(
+        (item) =>
+          item.artifactKind !== 'signature' &&
+          item.artifactKind !== 'attestation' &&
+          item.artifactKind !== 'sbom',
+      ) ?? snapshot.tagList[0],
+    [snapshot.tagList],
+  );
+
   if (!snapshot.image) {
     return (
       <div className="text-center py-12">
@@ -89,8 +101,17 @@ export default function TagList() {
           <ChevronLeft className="h-4 w-4" />
           {t('common.back')}
         </Button>
-        <div className="flex-1">
-          <h2 className="text-2xl font-bold">{snapshot.image}</h2>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2.5">
+            {!snapshot.loading && primaryTag && (
+              <ArtifactIcon
+                kind={primaryTag.artifactKind}
+                rawType={primaryTag.artifactType}
+                className="h-5 w-5"
+              />
+            )}
+            <h2 className="text-2xl font-bold truncate">{snapshot.image}</h2>
+          </div>
           <p className="text-sm text-muted-foreground mt-1 min-h-5">
             {!snapshot.loading && snapshot.error !== 'tags.error.load'
               ? t('tags.count', { count: snapshot.tagList.length })
@@ -174,7 +195,15 @@ export default function TagList() {
                     />
                   </td>
                 )}
-                <td className="px-4 py-3">{tagInfo.tag}</td>
+                <td className="px-4 py-3">
+                  <div className="inline-flex items-center gap-2">
+                    <ArtifactIcon
+                      kind={tagInfo.artifactKind}
+                      rawType={tagInfo.artifactType}
+                    />
+                    <span>{tagInfo.tag}</span>
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-muted-foreground w-32">
                   {formatBinarySize(tagInfo.size)}
                 </td>
@@ -311,6 +340,7 @@ export default function TagList() {
         onClose={() => vm.closeDrawer()}
         tagInfo={snapshot.selectedTag}
         imageName={snapshot.image}
+        registryHost={snapshot.registryHost}
       />
 
       {/* Single-tag Delete Confirmation Dialog */}

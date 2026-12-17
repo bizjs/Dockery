@@ -13,7 +13,7 @@ vi.mock('@/services/registry.service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/registry.service')>();
   return {
     ...actual,
-    listImageTags: vi.fn(),
+    getTagDetails: vi.fn(),
     deleteImageTag: vi.fn(),
   };
 });
@@ -27,16 +27,20 @@ describe('TagListViewModel shared-digest deletion', () => {
   });
 
   it('removes sibling tags sharing the same digest on single-tag delete and clamps page', async () => {
-    vi.mocked(registryService.listImageTags).mockResolvedValue([
-      { imageName: 'team/app', tag: 'v2.0.0', digest: distinctDigest, size: 100, layers: 1 },
-      { imageName: 'team/app', tag: 'v1.0.0', digest: sharedDigest, size: 100, layers: 1 },
-      { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 100, layers: 1 },
-    ]);
+    vi.mocked(registryService.getTagDetails).mockResolvedValue({
+      registryHost: 'registry.example.com',
+      items: [
+        { imageName: 'team/app', tag: 'v2.0.0', digest: distinctDigest, size: 100, layers: 1 },
+        { imageName: 'team/app', tag: 'v1.0.0', digest: sharedDigest, size: 100, layers: 1 },
+        { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 100, layers: 1 },
+      ],
+    });
     vi.mocked(registryService.deleteImageTag).mockResolvedValue();
 
     const vm = new TestableTagListViewModel();
     vm.setPageSize(1);
     await vm.setImageName('team/app');
+    expect(vm.state.registryHost).toBe('registry.example.com');
     vm.setPage(2);
 
     const target = vm.state.tagList.find((t) => t.tag === 'v1.0.0')!;
@@ -50,11 +54,13 @@ describe('TagListViewModel shared-digest deletion', () => {
   });
 
   it('deduplicates DELETE requests by digest during bulkDelete', async () => {
-    vi.mocked(registryService.listImageTags).mockResolvedValue([
-      { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 100, layers: 1 },
-      { imageName: 'team/app', tag: 'v1.0.0', digest: sharedDigest, size: 100, layers: 1 },
-      { imageName: 'team/app', tag: 'v2.0.0', digest: distinctDigest, size: 200, layers: 1 },
-    ]);
+    vi.mocked(registryService.getTagDetails).mockResolvedValue({
+      items: [
+        { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 100, layers: 1 },
+        { imageName: 'team/app', tag: 'v1.0.0', digest: sharedDigest, size: 100, layers: 1 },
+        { imageName: 'team/app', tag: 'v2.0.0', digest: distinctDigest, size: 200, layers: 1 },
+      ],
+    });
     vi.mocked(registryService.deleteImageTag).mockResolvedValue();
 
     const vm = new TestableTagListViewModel();

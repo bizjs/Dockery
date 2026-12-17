@@ -27,6 +27,8 @@ type RepoMeta struct {
 	Size         int64
 	Created      string // ISO 8601
 	Platforms    []schema.PlatformInfo
+	ArtifactKind string // Normalized 7-way kind (default "image")
+	ArtifactType string // Raw observed artifact mediaType
 	PullCount    int64
 	LastPulledAt *int64 // unix seconds; nil when the repo has never been pulled since caching started
 	RefreshedAt  int64  // unix seconds
@@ -56,6 +58,9 @@ type OverviewFilter struct {
 	// Query is a case-insensitive substring match on repo name.
 	// Empty string = no search filter.
 	Query string
+	// ArtifactKinds restricts results to rows whose `artifact_kind` is in
+	// this set. Empty slice = no type filter (all kinds).
+	ArtifactKinds []string
 	// Sort is which column to ORDER BY.
 	Sort OverviewSort
 	// Direction is asc/desc. Sort is stabilized by a secondary repo-asc
@@ -375,7 +380,11 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &RepoMeta{}
+	kind, rawType := registryfetch.ClassifyArtifact(manifest)
+	out := &RepoMeta{
+		ArtifactKind: kind,
+		ArtifactType: rawType,
+	}
 
 	if manifest.IsList() {
 		// Children are fetched in parallel — concurrent round-trips
@@ -420,6 +429,9 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 				latestCreated = m.Created
 			}
 		}
+		if latestCreated == "" {
+			latestCreated = manifest.CreatedAnnotation()
+		}
 		out.Size = total
 		out.Created = latestCreated
 		out.Platforms = platforms
@@ -427,14 +439,15 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	}
 
 	// Single-arch: config.size + Σ layers[].size. Config blob has
-	// `created`.
+	// `created` for container images; Helm charts / ORAS artifacts often
+	// carry creation time in `org.opencontainers.image.created` instead.
 	if manifest.Config != nil {
 		out.Size += manifest.Config.Size
 	}
 	for _, l := range manifest.Layers {
 		out.Size += l.Size
 	}
-	if manifest.Config != nil && manifest.Config.Digest != "" {
+	if kind == registryfetch.ArtifactKindImage && manifest.Config != nil && manifest.Config.Digest != "" && manifest.Config.MediaType != registryfetch.MediaTypeOCIEmpty {
 		cfg, err := u.registry.ConfigBlob(ctx, repo, manifest.Config.Digest)
 		if err == nil {
 			out.Created = cfg.Created
@@ -446,12 +459,29 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 			}
 		}
 	}
+	if out.Created == "" {
+		out.Created = manifest.CreatedAnnotation()
+	}
 	return out, nil
+}
+
+// isAccessoryTag reports whether `tag` matches Cosign / OCI attachment
+// tag conventions (`*.sig`, `*.att`, `*.sbom`, or `sha256-*.dockerfile`).
+// When primary tags exist alongside these attachments in the same repo,
+// pickRepresentativeTag ignores attachments so the Catalog row reflects
+// the primary artifact rather than a signature or SBOM sidecar.
+func isAccessoryTag(tag string) bool {
+	if strings.HasSuffix(tag, ".sig") ||
+		strings.HasSuffix(tag, ".att") ||
+		strings.HasSuffix(tag, ".sbom") {
+		return true
+	}
+	return strings.HasPrefix(tag, "sha256-") && strings.HasSuffix(tag, ".dockerfile")
 }
 
 // pickRepresentativeTag chooses which tag's manifest the cache row
 // represents. Registry doesn't expose push time, so we layer three
-// heuristics in order of confidence:
+// heuristics in order of confidence (preferring non-accessory tags first):
 //
 //  1. `latest` if present — explicit operator intent.
 //  2. The highest semver tag if any tags parse as semver. Uses
@@ -466,7 +496,18 @@ func pickRepresentativeTag(tags []string) string {
 	if len(tags) == 0 {
 		return ""
 	}
+	// Prefer non-accessory tags unless every tag in the repo is an accessory.
+	candidates := make([]string, 0, len(tags))
 	for _, t := range tags {
+		if !isAccessoryTag(t) {
+			candidates = append(candidates, t)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = tags
+	}
+
+	for _, t := range candidates {
 		if t == "latest" {
 			return "latest"
 		}
@@ -475,7 +516,7 @@ func pickRepresentativeTag(tags []string) string {
 	// Semver pass — track both the canonical (v-prefixed) form for
 	// comparison and the original tag string for the return value.
 	var bestTag, bestSemver string
-	for _, t := range tags {
+	for _, t := range candidates {
 		canon := t
 		if !strings.HasPrefix(canon, "v") {
 			canon = "v" + canon
@@ -494,8 +535,8 @@ func pickRepresentativeTag(tags []string) string {
 
 	// Fallback: linear scan for the lexicographic max so we don't
 	// mutate the caller's slice via sort.Strings.
-	max := tags[0]
-	for _, t := range tags[1:] {
+	max := candidates[0]
+	for _, t := range candidates[1:] {
 		if t > max {
 			max = t
 		}

@@ -98,6 +98,7 @@
     "latestTag": "Latest tag",
     "latestTagHelp": "Uses “latest” when present. Otherwise, it picks the highest semantic version, falling back to the last tag in lexicographic order. Size, creation time, and architecture come from the selected tag.",
     "tagCount": "Tag count",
+    "filterByType": "Filter by artifact type",
     "noMatches": "No images match your search.",
     "empty": "No images yet.",
     "loadError": "Could not load the image list."
@@ -136,8 +137,27 @@
       "remove": "Could not delete the tag. Please try again."
     }
   },
+  "artifact": {
+    "filter": {
+      "all": "All types",
+      "image": "Container images",
+      "helm": "Helm Charts",
+      "security": "Security & metadata",
+      "artifact": "OCI artifacts"
+    },
+    "kind": {
+      "image": "Container image",
+      "helm": "Helm Chart",
+      "signature": "Digital signature",
+      "attestation": "Attestation",
+      "sbom": "SBOM",
+      "wasm": "WebAssembly module",
+      "artifact": "OCI artifact"
+    }
+  },
   "tagDetails": {
     "title": "Tag details: {{reference}}",
+    "artifactType": "Artifact media type",
     "pullCommand": "Pull command",
     "platforms": "Platforms ({{count}})",
     "platformDigest": "{{platform}} digest",

@@ -48,6 +48,13 @@ func (RepoMeta) Fields() []ent.Field {
 		// Per-platform descriptors for multi-arch images; empty/nil
 		// for single-arch.
 		field.JSON("platforms", []PlatformInfo{}).Optional(),
+		// Normalized 7-way artifact kind (image, helm, signature, attestation,
+		// sbom, wasm, artifact) and raw observed mediaType from the
+		// representative tag's manifest. Empty `artifact_kind` on pre-migration
+		// rows is normalized to "image" on read and signals ListStale to
+		// backfill the real artifact classification on first boot after upgrade.
+		field.String("artifact_kind").Default(""),
+		field.String("artifact_type").Optional(),
 		// Pull counters — maintained from `pull` webhook events so
 		// future dashboards can show activity without a separate table.
 		field.Int64("pull_count").Default(0),
@@ -61,9 +68,10 @@ func (RepoMeta) Fields() []ent.Field {
 func (RepoMeta) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("repo").Unique(),
-		// Sort columns used by /api/registry/overview. Each index
-		// lets SQLite do the ORDER BY with a single pass over the
+		// Sort & filter columns used by /api/registry/overview. Each index
+		// lets SQLite do the WHERE / ORDER BY with a single pass over the
 		// index instead of a full table scan + in-memory sort.
+		index.Fields("artifact_kind"),
 		index.Fields("size"),
 		index.Fields("created"),
 		index.Fields("tag_count"),

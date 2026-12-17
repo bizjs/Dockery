@@ -12,6 +12,15 @@
 
 import { api } from './api';
 
+export type ArtifactKind =
+  | 'image'
+  | 'helm'
+  | 'signature'
+  | 'attestation'
+  | 'sbom'
+  | 'wasm'
+  | 'artifact';
+
 export interface PlatformEntry {
   os?: string;
   architecture?: string;
@@ -24,6 +33,8 @@ export interface ImageInfo {
   imageName: string;
   tag: string;
   digest: string;
+  artifactKind?: ArtifactKind;
+  artifactType?: string;
   /** Total size. Single-arch: config + layers. Multi-arch: sum of manifests[i].size. */
   size: number;
   created?: string;
@@ -75,6 +86,8 @@ export interface OverviewItem {
   size: number;
   created?: string;
   platforms?: OverviewPlatform[];
+  artifact_kind?: ArtifactKind;
+  artifact_type?: string;
   pull_count: number;
   last_pulled_at?: number;
   refreshed_at: number;
@@ -85,10 +98,12 @@ export interface OverviewResponse {
   total: number;
   page: number;
   page_size: number;
+  registry_host?: string;
 }
 
 export type OverviewSortField = 'name' | 'updated' | 'size' | 'tags';
 export type OverviewSortDirection = 'asc' | 'desc';
+export type OverviewKindFilter = 'all' | 'image' | 'helm' | 'security' | 'artifact';
 
 export interface OverviewParams {
   page?: number;
@@ -96,6 +111,7 @@ export interface OverviewParams {
   sort?: OverviewSortField;
   direction?: OverviewSortDirection;
   q?: string;
+  kind?: Exclude<OverviewKindFilter, 'all'>;
 }
 
 export async function getOverview(p: OverviewParams = {}): Promise<OverviewResponse> {
@@ -105,6 +121,7 @@ export async function getOverview(p: OverviewParams = {}): Promise<OverviewRespo
   if (p.sort) qs.set('sort', p.sort);
   if (p.direction) qs.set('direction', p.direction);
   if (p.q) qs.set('q', p.q);
+  if (p.kind) qs.set('kind', p.kind);
   const suffix = qs.toString();
   return api.get<OverviewResponse>(
     `/api/registry/overview${suffix ? '?' + suffix : ''}`,
@@ -120,11 +137,24 @@ export async function getOverview(p: OverviewParams = {}): Promise<OverviewRespo
  * blobs), which the 6-connection-per-host limit serialized into waves.
  * The response is JSON-shaped to match ImageInfo, so it's consumed as-is.
  */
-export async function listImageTags(imageName: string): Promise<ImageInfo[]> {
-  const resp = await api.get<{ items: ImageInfo[] }>(
+export interface TagDetailsResponse {
+  items: ImageInfo[];
+  registryHost?: string;
+}
+
+export async function getTagDetails(imageName: string): Promise<TagDetailsResponse> {
+  const resp = await api.get<TagDetailsResponse>(
     `/api/registry/${encodeURIComponent(imageName)}/tags/details`,
   );
-  return resp.items ?? [];
+  return {
+    items: resp.items ?? [],
+    registryHost: resp.registryHost,
+  };
+}
+
+export async function listImageTags(imageName: string): Promise<ImageInfo[]> {
+  const resp = await getTagDetails(imageName);
+  return resp.items;
 }
 
 /** Delete a tag (server resolves digest and issues DELETE by digest). */

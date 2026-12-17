@@ -17,7 +17,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Copy,
-  Package,
   RefreshCw,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
@@ -26,11 +25,20 @@ import { toast } from 'sonner';
 
 import { useViewModel } from 'bizify';
 import { CatalogViewModel, type SortField } from './view-model';
-import { serializeCatalogParams, PAGE_SIZE_OPTIONS } from './url-state';
+import {
+  KIND_FILTER_OPTIONS,
+  PAGE_SIZE_OPTIONS,
+  serializeCatalogParams,
+} from './url-state';
 import { SearchBar } from '@/components/common/SearchBar';
+import { ArtifactIcon } from '@/components/common/ArtifactIcon';
+import { formatArtifactReference } from '@/components/common/artifact-helpers';
 import { formatBinarySize, formatDateTime } from '@/utils';
 import { compactArchLabel, formatPlatform } from '../TagList/platforms';
-import type { OverviewPlatform } from '@/services/registry.service';
+import type {
+  OverviewKindFilter,
+  OverviewPlatform,
+} from '@/services/registry.service';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -69,13 +77,20 @@ export default function Catalog() {
   // skips the write. `replace` keeps these param tweaks out of the
   // history stack so Back returns to wherever the user came from rather
   // than stepping through every sort toggle.
-  const { searchQuery, sort, sortDirection, page, pageSize } = snapshot;
+  const { searchQuery, kindFilter, sort, sortDirection, page, pageSize } = snapshot;
   useEffect(() => {
-    const next = serializeCatalogParams({ searchQuery, sort, sortDirection, page, pageSize });
+    const next = serializeCatalogParams({
+      searchQuery,
+      kindFilter,
+      sort,
+      sortDirection,
+      page,
+      pageSize,
+    });
     if (next.toString() !== new URLSearchParams(window.location.search).toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [searchQuery, sort, sortDirection, page, pageSize, setSearchParams]);
+  }, [searchQuery, kindFilter, sort, sortDirection, page, pageSize, setSearchParams]);
 
   // Track which row's copy button was most recently clicked so the
   // icon swaps Copy → Check for ~1.5s as immediate visual feedback
@@ -83,7 +98,7 @@ export default function Catalog() {
   // button specifically fired").
   const [copiedRepo, setCopiedRepo] = useState<string | null>(null);
   const handleCopy = async (repo: string, tag: string) => {
-    const text = `${repo}:${tag}`;
+    const text = formatArtifactReference(repo, tag, snapshot.registryHost);
     try {
       await copyText(text);
       setCopiedRepo(repo);
@@ -145,6 +160,33 @@ export default function Catalog() {
           >
             <RefreshCw className={`h-4 w-4 ${refetching ? 'animate-spin' : ''}`} />
           </Button>
+          <Select
+            value={snapshot.kindFilter}
+            onValueChange={(v) => vm.setKindFilter(v as OverviewKindFilter)}
+          >
+            <SelectTrigger
+              className="w-44 shrink-0"
+              aria-label={t('catalog.filterByType')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {KIND_FILTER_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option}>
+                  <span className="inline-flex items-center gap-2">
+                    {option !== 'all' && (
+                      <ArtifactIcon
+                        kind={option === 'security' ? 'signature' : option}
+                        showTooltip={false}
+                        className="h-3.5 w-3.5"
+                      />
+                    )}
+                    <span>{t(`artifact.filter.${option}`)}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <div className="w-full max-w-md">
             <SearchBar
               value={snapshot.searchQuery}
@@ -198,7 +240,7 @@ export default function Catalog() {
               {!initialLoading && snapshot.items.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    {snapshot.searchQuery.trim()
+                    {snapshot.searchQuery.trim() || snapshot.kindFilter !== 'all'
                       ? t('catalog.noMatches')
                       : t('catalog.empty')}
                   </TableCell>
@@ -230,7 +272,10 @@ export default function Catalog() {
                           to={`/tag-list/${encodeURIComponent(r.repo)}`}
                           className="group inline-flex items-center gap-2 text-foreground hover:text-primary"
                         >
-                          <Package className="h-4 w-4 text-primary shrink-0" />
+                          <ArtifactIcon
+                            kind={r.artifact_kind}
+                            rawType={r.artifact_type}
+                          />
                           <span className="truncate group-hover:underline underline-offset-4">
                             {r.repo}
                           </span>
@@ -247,8 +292,20 @@ export default function Catalog() {
                               type="button"
                               onClick={() => handleCopy(r.repo, r.latest_tag!)}
                               className="shrink-0 text-muted-foreground/60 hover:text-primary transition-colors"
-                              aria-label={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
-                              title={t('common.copyValue', { value: `${r.repo}:${r.latest_tag}` })}
+                              aria-label={t('common.copyValue', {
+                                value: formatArtifactReference(
+                                  r.repo,
+                                  r.latest_tag,
+                                  snapshot.registryHost,
+                                ),
+                              })}
+                              title={t('common.copyValue', {
+                                value: formatArtifactReference(
+                                  r.repo,
+                                  r.latest_tag,
+                                  snapshot.registryHost,
+                                ),
+                              })}
                             >
                               {copied ? (
                                 <Check className="h-3.5 w-3.5 text-primary" />
