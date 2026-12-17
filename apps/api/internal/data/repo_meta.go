@@ -37,6 +37,11 @@ func (r *repoMetaRepo) Upsert(ctx context.Context, m *biz.RepoMeta) error {
 		platforms = []schema.PlatformInfo{}
 	}
 
+	artifactKind := m.ArtifactKind
+	if artifactKind == "" {
+		artifactKind = "image"
+	}
+
 	create := r.data.DB().RepoMeta.Create().
 		SetRepo(m.Repo).
 		SetLatestTag(m.LatestTag).
@@ -44,6 +49,8 @@ func (r *repoMetaRepo) Upsert(ctx context.Context, m *biz.RepoMeta) error {
 		SetSize(m.Size).
 		SetCreated(m.Created).
 		SetPlatforms(platforms).
+		SetArtifactKind(artifactKind).
+		SetArtifactType(m.ArtifactType).
 		SetPullCount(m.PullCount).
 		SetRefreshedAt(refreshedAt)
 	if m.LastPulledAt != nil {
@@ -65,6 +72,8 @@ func (r *repoMetaRepo) Upsert(ctx context.Context, m *biz.RepoMeta) error {
 		SetSize(m.Size).
 		SetCreated(m.Created).
 		SetPlatforms(platforms).
+		SetArtifactKind(artifactKind).
+		SetArtifactType(m.ArtifactType).
 		SetRefreshedAt(refreshedAt)
 	if _, err := update.Save(ctx); err != nil {
 		return fmt.Errorf("repo_meta update: %w", err)
@@ -205,15 +214,21 @@ func (r *repoMetaRepo) IncrementPull(ctx context.Context, repo string, at time.T
 // --- conversions ---
 
 func toBizRepoMeta(row *ent.RepoMeta) *biz.RepoMeta {
+	kind := row.ArtifactKind
+	if kind == "" {
+		kind = "image"
+	}
 	m := &biz.RepoMeta{
-		Repo:        row.Repo,
-		LatestTag:   row.LatestTag,
-		TagCount:    row.TagCount,
-		Size:        row.Size,
-		Created:     row.Created,
-		Platforms:   row.Platforms,
-		PullCount:   row.PullCount,
-		RefreshedAt: row.RefreshedAt.Unix(),
+		Repo:         row.Repo,
+		LatestTag:    row.LatestTag,
+		TagCount:     row.TagCount,
+		Size:         row.Size,
+		Created:      row.Created,
+		Platforms:    row.Platforms,
+		ArtifactKind: kind,
+		ArtifactType: row.ArtifactType,
+		PullCount:    row.PullCount,
+		RefreshedAt:  row.RefreshedAt.Unix(),
 	}
 	if row.LastPulledAt != nil {
 		ts := row.LastPulledAt.Unix()

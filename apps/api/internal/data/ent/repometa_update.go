@@ -130,6 +130,40 @@ func (rmu *RepoMetaUpdate) ClearPlatforms() *RepoMetaUpdate {
 	return rmu
 }
 
+// SetArtifactKind sets the "artifact_kind" field.
+func (rmu *RepoMetaUpdate) SetArtifactKind(s string) *RepoMetaUpdate {
+	rmu.mutation.SetArtifactKind(s)
+	return rmu
+}
+
+// SetNillableArtifactKind sets the "artifact_kind" field if the given value is not nil.
+func (rmu *RepoMetaUpdate) SetNillableArtifactKind(s *string) *RepoMetaUpdate {
+	if s != nil {
+		rmu.SetArtifactKind(*s)
+	}
+	return rmu
+}
+
+// SetArtifactType sets the "artifact_type" field.
+func (rmu *RepoMetaUpdate) SetArtifactType(s string) *RepoMetaUpdate {
+	rmu.mutation.SetArtifactType(s)
+	return rmu
+}
+
+// SetNillableArtifactType sets the "artifact_type" field if the given value is not nil.
+func (rmu *RepoMetaUpdate) SetNillableArtifactType(s *string) *RepoMetaUpdate {
+	if s != nil {
+		rmu.SetArtifactType(*s)
+	}
+	return rmu
+}
+
+// ClearArtifactType clears the value of the "artifact_type" field.
+func (rmu *RepoMetaUpdate) ClearArtifactType() *RepoMetaUpdate {
+	rmu.mutation.ClearArtifactType()
+	return rmu
+}
+
 // SetPullCount sets the "pull_count" field.
 func (rmu *RepoMetaUpdate) SetPullCount(i int64) *RepoMetaUpdate {
 	rmu.mutation.ResetPullCount()
@@ -261,6 +295,15 @@ func (rmu *RepoMetaUpdate) sqlSave(ctx context.Context) (n int, err error) {
 	}
 	if rmu.mutation.PlatformsCleared() {
 		_spec.ClearField(repometa.FieldPlatforms, field.TypeJSON)
+	}
+	if value, ok := rmu.mutation.ArtifactKind(); ok {
+		_spec.SetField(repometa.FieldArtifactKind, field.TypeString, value)
+	}
+	if value, ok := rmu.mutation.ArtifactType(); ok {
+		_spec.SetField(repometa.FieldArtifactType, field.TypeString, value)
+	}
+	if rmu.mutation.ArtifactTypeCleared() {
+		_spec.ClearField(repometa.FieldArtifactType, field.TypeString)
 	}
 	if value, ok := rmu.mutation.PullCount(); ok {
 		_spec.SetField(repometa.FieldPullCount, field.TypeInt64, value)
@@ -394,6 +437,40 @@ func (rmuo *RepoMetaUpdateOne) AppendPlatforms(si []schema.PlatformInfo) *RepoMe
 // ClearPlatforms clears the value of the "platforms" field.
 func (rmuo *RepoMetaUpdateOne) ClearPlatforms() *RepoMetaUpdateOne {
 	rmuo.mutation.ClearPlatforms()
+	return rmuo
+}
+
+// SetArtifactKind sets the "artifact_kind" field.
+func (rmuo *RepoMetaUpdateOne) SetArtifactKind(s string) *RepoMetaUpdateOne {
+	rmuo.mutation.SetArtifactKind(s)
+	return rmuo
+}
+
+// SetNillableArtifactKind sets the "artifact_kind" field if the given value is not nil.
+func (rmuo *RepoMetaUpdateOne) SetNillableArtifactKind(s *string) *RepoMetaUpdateOne {
+	if s != nil {
+		rmuo.SetArtifactKind(*s)
+	}
+	return rmuo
+}
+
+// SetArtifactType sets the "artifact_type" field.
+func (rmuo *RepoMetaUpdateOne) SetArtifactType(s string) *RepoMetaUpdateOne {
+	rmuo.mutation.SetArtifactType(s)
+	return rmuo
+}
+
+// SetNillableArtifactType sets the "artifact_type" field if the given value is not nil.
+func (rmuo *RepoMetaUpdateOne) SetNillableArtifactType(s *string) *RepoMetaUpdateOne {
+	if s != nil {
+		rmuo.SetArtifactType(*s)
+	}
+	return rmuo
+}
+
+// ClearArtifactType clears the value of the "artifact_type" field.
+func (rmuo *RepoMetaUpdateOne) ClearArtifactType() *RepoMetaUpdateOne {
+	rmuo.mutation.ClearArtifactType()
 	return rmuo
 }
 
@@ -558,6 +635,15 @@ func (rmuo *RepoMetaUpdateOne) sqlSave(ctx context.Context) (_node *RepoMeta, er
 	}
 	if rmuo.mutation.PlatformsCleared() {
 		_spec.ClearField(repometa.FieldPlatforms, field.TypeJSON)
+	}
+	if value, ok := rmuo.mutation.ArtifactKind(); ok {
+		_spec.SetField(repometa.FieldArtifactKind, field.TypeString, value)
+	}
+	if value, ok := rmuo.mutation.ArtifactType(); ok {
+		_spec.SetField(repometa.FieldArtifactType, field.TypeString, value)
+	}
+	if rmuo.mutation.ArtifactTypeCleared() {
+		_spec.ClearField(repometa.FieldArtifactType, field.TypeString)
 	}
 	if value, ok := rmuo.mutation.PullCount(); ok {
 		_spec.SetField(repometa.FieldPullCount, field.TypeInt64, value)

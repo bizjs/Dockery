@@ -89,6 +89,34 @@ func (rmc *RepoMetaCreate) SetPlatforms(si []schema.PlatformInfo) *RepoMetaCreat
 	return rmc
 }
 
+// SetArtifactKind sets the "artifact_kind" field.
+func (rmc *RepoMetaCreate) SetArtifactKind(s string) *RepoMetaCreate {
+	rmc.mutation.SetArtifactKind(s)
+	return rmc
+}
+
+// SetNillableArtifactKind sets the "artifact_kind" field if the given value is not nil.
+func (rmc *RepoMetaCreate) SetNillableArtifactKind(s *string) *RepoMetaCreate {
+	if s != nil {
+		rmc.SetArtifactKind(*s)
+	}
+	return rmc
+}
+
+// SetArtifactType sets the "artifact_type" field.
+func (rmc *RepoMetaCreate) SetArtifactType(s string) *RepoMetaCreate {
+	rmc.mutation.SetArtifactType(s)
+	return rmc
+}
+
+// SetNillableArtifactType sets the "artifact_type" field if the given value is not nil.
+func (rmc *RepoMetaCreate) SetNillableArtifactType(s *string) *RepoMetaCreate {
+	if s != nil {
+		rmc.SetArtifactType(*s)
+	}
+	return rmc
+}
+
 // SetPullCount sets the "pull_count" field.
 func (rmc *RepoMetaCreate) SetPullCount(i int64) *RepoMetaCreate {
 	rmc.mutation.SetPullCount(i)
@@ -174,6 +202,10 @@ func (rmc *RepoMetaCreate) defaults() {
 		v := repometa.DefaultSize
 		rmc.mutation.SetSize(v)
 	}
+	if _, ok := rmc.mutation.ArtifactKind(); !ok {
+		v := repometa.DefaultArtifactKind
+		rmc.mutation.SetArtifactKind(v)
+	}
 	if _, ok := rmc.mutation.PullCount(); !ok {
 		v := repometa.DefaultPullCount
 		rmc.mutation.SetPullCount(v)
@@ -199,6 +231,9 @@ func (rmc *RepoMetaCreate) check() error {
 	}
 	if _, ok := rmc.mutation.Size(); !ok {
 		return &ValidationError{Name: "size", err: errors.New(`ent: missing required field "RepoMeta.size"`)}
+	}
+	if _, ok := rmc.mutation.ArtifactKind(); !ok {
+		return &ValidationError{Name: "artifact_kind", err: errors.New(`ent: missing required field "RepoMeta.artifact_kind"`)}
 	}
 	if _, ok := rmc.mutation.PullCount(); !ok {
 		return &ValidationError{Name: "pull_count", err: errors.New(`ent: missing required field "RepoMeta.pull_count"`)}
@@ -255,6 +290,14 @@ func (rmc *RepoMetaCreate) createSpec() (*RepoMeta, *sqlgraph.CreateSpec) {
 	if value, ok := rmc.mutation.Platforms(); ok {
 		_spec.SetField(repometa.FieldPlatforms, field.TypeJSON, value)
 		_node.Platforms = value
+	}
+	if value, ok := rmc.mutation.ArtifactKind(); ok {
+		_spec.SetField(repometa.FieldArtifactKind, field.TypeString, value)
+		_node.ArtifactKind = value
+	}
+	if value, ok := rmc.mutation.ArtifactType(); ok {
+		_spec.SetField(repometa.FieldArtifactType, field.TypeString, value)
+		_node.ArtifactType = value
 	}
 	if value, ok := rmc.mutation.PullCount(); ok {
 		_spec.SetField(repometa.FieldPullCount, field.TypeInt64, value)

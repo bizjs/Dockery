@@ -31,6 +31,10 @@ type RepoMeta struct {
 	Created string `json:"created,omitempty"`
 	// Platforms holds the value of the "platforms" field.
 	Platforms []schema.PlatformInfo `json:"platforms,omitempty"`
+	// ArtifactKind holds the value of the "artifact_kind" field.
+	ArtifactKind string `json:"artifact_kind,omitempty"`
+	// ArtifactType holds the value of the "artifact_type" field.
+	ArtifactType string `json:"artifact_type,omitempty"`
 	// PullCount holds the value of the "pull_count" field.
 	PullCount int64 `json:"pull_count,omitempty"`
 	// LastPulledAt holds the value of the "last_pulled_at" field.
@@ -49,7 +53,7 @@ func (*RepoMeta) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case repometa.FieldID, repometa.FieldTagCount, repometa.FieldSize, repometa.FieldPullCount:
 			values[i] = new(sql.NullInt64)
-		case repometa.FieldRepo, repometa.FieldLatestTag, repometa.FieldCreated:
+		case repometa.FieldRepo, repometa.FieldLatestTag, repometa.FieldCreated, repometa.FieldArtifactKind, repometa.FieldArtifactType:
 			values[i] = new(sql.NullString)
 		case repometa.FieldLastPulledAt, repometa.FieldRefreshedAt:
 			values[i] = new(sql.NullTime)
@@ -111,6 +115,18 @@ func (rm *RepoMeta) assignValues(columns []string, values []any) error {
 				if err := json.Unmarshal(*value, &rm.Platforms); err != nil {
 					return fmt.Errorf("unmarshal field platforms: %w", err)
 				}
+			}
+		case repometa.FieldArtifactKind:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field artifact_kind", values[i])
+			} else if value.Valid {
+				rm.ArtifactKind = value.String
+			}
+		case repometa.FieldArtifactType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field artifact_type", values[i])
+			} else if value.Valid {
+				rm.ArtifactType = value.String
 			}
 		case repometa.FieldPullCount:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -184,6 +200,12 @@ func (rm *RepoMeta) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("platforms=")
 	builder.WriteString(fmt.Sprintf("%v", rm.Platforms))
+	builder.WriteString(", ")
+	builder.WriteString("artifact_kind=")
+	builder.WriteString(rm.ArtifactKind)
+	builder.WriteString(", ")
+	builder.WriteString("artifact_type=")
+	builder.WriteString(rm.ArtifactType)
 	builder.WriteString(", ")
 	builder.WriteString("pull_count=")
 	builder.WriteString(fmt.Sprintf("%v", rm.PullCount))

@@ -48,6 +48,12 @@ func (RepoMeta) Fields() []ent.Field {
 		// Per-platform descriptors for multi-arch images; empty/nil
 		// for single-arch.
 		field.JSON("platforms", []PlatformInfo{}).Optional(),
+		// Normalized 7-way artifact kind (image, helm, signature, attestation,
+		// sbom, wasm, artifact) and raw observed mediaType from the
+		// representative tag's manifest. Defaults to "image" so pre-existing
+		// cache rows render cleanly until refreshed.
+		field.String("artifact_kind").Default("image"),
+		field.String("artifact_type").Optional(),
 		// Pull counters — maintained from `pull` webhook events so
 		// future dashboards can show activity without a separate table.
 		field.Int64("pull_count").Default(0),

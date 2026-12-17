@@ -27,6 +27,8 @@ type RepoMeta struct {
 	Size         int64
 	Created      string // ISO 8601
 	Platforms    []schema.PlatformInfo
+	ArtifactKind string // Normalized 7-way kind (default "image")
+	ArtifactType string // Raw observed artifact mediaType
 	PullCount    int64
 	LastPulledAt *int64 // unix seconds; nil when the repo has never been pulled since caching started
 	RefreshedAt  int64  // unix seconds
@@ -375,7 +377,11 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &RepoMeta{}
+	kind, rawType := registryfetch.ClassifyArtifact(manifest)
+	out := &RepoMeta{
+		ArtifactKind: kind,
+		ArtifactType: rawType,
+	}
 
 	if manifest.IsList() {
 		// Children are fetched in parallel — concurrent round-trips
@@ -420,6 +426,9 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 				latestCreated = m.Created
 			}
 		}
+		if latestCreated == "" {
+			latestCreated = manifest.CreatedAnnotation()
+		}
 		out.Size = total
 		out.Created = latestCreated
 		out.Platforms = platforms
@@ -427,14 +436,15 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	}
 
 	// Single-arch: config.size + Σ layers[].size. Config blob has
-	// `created`.
+	// `created` for container images; Helm charts / ORAS artifacts often
+	// carry creation time in `org.opencontainers.image.created` instead.
 	if manifest.Config != nil {
 		out.Size += manifest.Config.Size
 	}
 	for _, l := range manifest.Layers {
 		out.Size += l.Size
 	}
-	if manifest.Config != nil && manifest.Config.Digest != "" {
+	if manifest.Config != nil && manifest.Config.Digest != "" && manifest.Config.MediaType != registryfetch.MediaTypeOCIEmpty {
 		cfg, err := u.registry.ConfigBlob(ctx, repo, manifest.Config.Digest)
 		if err == nil {
 			out.Created = cfg.Created
@@ -445,6 +455,9 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 				}}
 			}
 		}
+	}
+	if out.Created == "" {
+		out.Created = manifest.CreatedAnnotation()
 	}
 	return out, nil
 }
@@ -462,11 +475,37 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 //  3. Lexicographic max as a last resort for non-semver schemes
 //     (date-prefixed builds, branch-named tags). Imperfect for
 //     numeric date schemes, but matches the previous behaviour.
+// isAccessoryTag reports whether `tag` matches Cosign / OCI fallback
+// attachment tag conventions (`sha256-<hex>.sig`, `.att`, `.sbom`, `.dockerfile`).
+// When primary tags exist alongside these attachments in the same repo,
+// pickRepresentativeTag ignores attachments so the Catalog row reflects
+// the primary artifact rather than a signature sidecar.
+func isAccessoryTag(tag string) bool {
+	if !strings.HasPrefix(tag, "sha256-") {
+		return false
+	}
+	return strings.HasSuffix(tag, ".sig") ||
+		strings.HasSuffix(tag, ".att") ||
+		strings.HasSuffix(tag, ".sbom") ||
+		strings.HasSuffix(tag, ".dockerfile")
+}
+
 func pickRepresentativeTag(tags []string) string {
 	if len(tags) == 0 {
 		return ""
 	}
+	// Prefer non-accessory tags unless every tag in the repo is an accessory.
+	candidates := make([]string, 0, len(tags))
 	for _, t := range tags {
+		if !isAccessoryTag(t) {
+			candidates = append(candidates, t)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = tags
+	}
+
+	for _, t := range candidates {
 		if t == "latest" {
 			return "latest"
 		}
@@ -475,7 +514,7 @@ func pickRepresentativeTag(tags []string) string {
 	// Semver pass — track both the canonical (v-prefixed) form for
 	// comparison and the original tag string for the return value.
 	var bestTag, bestSemver string
-	for _, t := range tags {
+	for _, t := range candidates {
 		canon := t
 		if !strings.HasPrefix(canon, "v") {
 			canon = "v" + canon
@@ -494,8 +533,8 @@ func pickRepresentativeTag(tags []string) string {
 
 	// Fallback: linear scan for the lexicographic max so we don't
 	// mutate the caller's slice via sort.Strings.
-	max := tags[0]
-	for _, t := range tags[1:] {
+	max := candidates[0]
+	for _, t := range candidates[1:] {
 		if t > max {
 			max = t
 		}

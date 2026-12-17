@@ -48,12 +48,16 @@ func init() {
 	repometaDescSize := repometaFields[3].Descriptor()
 	// repometa.DefaultSize holds the default value on creation for the size field.
 	repometa.DefaultSize = repometaDescSize.Default.(int64)
+	// repometaDescArtifactKind is the schema descriptor for artifact_kind field.
+	repometaDescArtifactKind := repometaFields[6].Descriptor()
+	// repometa.DefaultArtifactKind holds the default value on creation for the artifact_kind field.
+	repometa.DefaultArtifactKind = repometaDescArtifactKind.Default.(string)
 	// repometaDescPullCount is the schema descriptor for pull_count field.
-	repometaDescPullCount := repometaFields[6].Descriptor()
+	repometaDescPullCount := repometaFields[8].Descriptor()
 	// repometa.DefaultPullCount holds the default value on creation for the pull_count field.
 	repometa.DefaultPullCount = repometaDescPullCount.Default.(int64)
 	// repometaDescRefreshedAt is the schema descriptor for refreshed_at field.
-	repometaDescRefreshedAt := repometaFields[8].Descriptor()
+	repometaDescRefreshedAt := repometaFields[10].Descriptor()
 	// repometa.DefaultRefreshedAt holds the default value on creation for the refreshed_at field.
 	repometa.DefaultRefreshedAt = repometaDescRefreshedAt.Default.(func() time.Time)
 	// repometa.UpdateDefaultRefreshedAt holds the default value on update for the refreshed_at field.
