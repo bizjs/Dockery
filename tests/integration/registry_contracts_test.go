@@ -418,6 +418,22 @@ func TestRegistryArtifactClassificationAndEnvDrivenPublicHost(t *testing.T) {
 			ov.Items[0].Created == helmCreated
 	})
 
+	// Verify `kind` filter works across both SQL fast-path (admin) and pattern-restricted path (reader).
+	reader := testkit.CreateUser(t, admin, "kind-filter-reader", "view")
+	admin.Send(t, http.MethodPost, fmt.Sprintf("/api/users/%d/permissions", reader.ID), map[string][]string{"repo_patterns": {"charts/*"}}, nil, http.StatusOK)
+	viewer := testkit.NewClient(t, admin.BaseURL)
+	testkit.Login(t, viewer, reader.Username, testkit.UserPassword)
+	for _, client := range []testkit.Client{admin, viewer} {
+		helmMatches := testkit.Data[overviewView](t, client.Send(t, http.MethodGet, "/api/registry/overview?kind=helm", nil, nil, http.StatusOK))
+		if len(helmMatches.Items) != 1 || helmMatches.Items[0].Repo != helmRepo {
+			t.Fatalf("expected kind=helm to match %s, got %+v", helmRepo, helmMatches)
+		}
+		imageMatches := testkit.Data[overviewView](t, client.Send(t, http.MethodGet, "/api/registry/overview?kind=image", nil, nil, http.StatusOK))
+		if len(imageMatches.Items) != 0 {
+			t.Fatalf("expected kind=image to exclude helm chart, got %+v", imageMatches)
+		}
+	}
+
 	type tagRow struct {
 		Tag          string `json:"tag"`
 		ArtifactKind string `json:"artifactKind"`
