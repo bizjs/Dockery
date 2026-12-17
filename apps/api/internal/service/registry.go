@@ -741,7 +741,9 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 		return d
 	}
 
-	// Single-arch: size = config + layers; rich fields from config blob.
+	// Single-arch: size = config + layers; rich fields from config blob
+	// (fetched only for container images — Helm/Wasm/supply-chain configs
+	// are not OCI Image Config JSONs).
 	if m.Config != nil {
 		d.Size += m.Config.Size
 	}
@@ -754,6 +756,10 @@ func (s *RegistryService) buildTagDetail(ctx context.Context, repo, tag string, 
 		return d
 	}
 	d.ID = m.Config.Digest
+	if d.ArtifactKind != registryfetch.ArtifactKindImage {
+		d.Created = annotationCreated
+		return d
+	}
 
 	raw, err := s.fetcher.ConfigBlobRaw(ctx, repo, m.Config.Digest)
 	if err != nil {

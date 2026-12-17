@@ -447,7 +447,7 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	for _, l := range manifest.Layers {
 		out.Size += l.Size
 	}
-	if manifest.Config != nil && manifest.Config.Digest != "" && manifest.Config.MediaType != registryfetch.MediaTypeOCIEmpty {
+	if kind == registryfetch.ArtifactKindImage && manifest.Config != nil && manifest.Config.Digest != "" && manifest.Config.MediaType != registryfetch.MediaTypeOCIEmpty {
 		cfg, err := u.registry.ConfigBlob(ctx, repo, manifest.Config.Digest)
 		if err == nil {
 			out.Created = cfg.Created
@@ -465,9 +465,23 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 	return out, nil
 }
 
+// isAccessoryTag reports whether `tag` matches Cosign / OCI attachment
+// tag conventions (`*.sig`, `*.att`, `*.sbom`, or `sha256-*.dockerfile`).
+// When primary tags exist alongside these attachments in the same repo,
+// pickRepresentativeTag ignores attachments so the Catalog row reflects
+// the primary artifact rather than a signature or SBOM sidecar.
+func isAccessoryTag(tag string) bool {
+	if strings.HasSuffix(tag, ".sig") ||
+		strings.HasSuffix(tag, ".att") ||
+		strings.HasSuffix(tag, ".sbom") {
+		return true
+	}
+	return strings.HasPrefix(tag, "sha256-") && strings.HasSuffix(tag, ".dockerfile")
+}
+
 // pickRepresentativeTag chooses which tag's manifest the cache row
 // represents. Registry doesn't expose push time, so we layer three
-// heuristics in order of confidence:
+// heuristics in order of confidence (preferring non-accessory tags first):
 //
 //  1. `latest` if present — explicit operator intent.
 //  2. The highest semver tag if any tags parse as semver. Uses
@@ -478,21 +492,6 @@ func (u *RepoMetaUsecase) fetchRepoMeta(ctx context.Context, repo, tag string) (
 //  3. Lexicographic max as a last resort for non-semver schemes
 //     (date-prefixed builds, branch-named tags). Imperfect for
 //     numeric date schemes, but matches the previous behaviour.
-// isAccessoryTag reports whether `tag` matches Cosign / OCI fallback
-// attachment tag conventions (`sha256-<hex>.sig`, `.att`, `.sbom`, `.dockerfile`).
-// When primary tags exist alongside these attachments in the same repo,
-// pickRepresentativeTag ignores attachments so the Catalog row reflects
-// the primary artifact rather than a signature sidecar.
-func isAccessoryTag(tag string) bool {
-	if !strings.HasPrefix(tag, "sha256-") {
-		return false
-	}
-	return strings.HasSuffix(tag, ".sig") ||
-		strings.HasSuffix(tag, ".att") ||
-		strings.HasSuffix(tag, ".sbom") ||
-		strings.HasSuffix(tag, ".dockerfile")
-}
-
 func pickRepresentativeTag(tags []string) string {
 	if len(tags) == 0 {
 		return ""

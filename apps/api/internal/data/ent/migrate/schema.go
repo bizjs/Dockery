@@ -53,7 +53,7 @@ var (
 		{Name: "size", Type: field.TypeInt64, Default: 0},
 		{Name: "created", Type: field.TypeString, Nullable: true},
 		{Name: "platforms", Type: field.TypeJSON, Nullable: true},
-		{Name: "artifact_kind", Type: field.TypeString, Default: "image"},
+		{Name: "artifact_kind", Type: field.TypeString, Default: ""},
 		{Name: "artifact_type", Type: field.TypeString, Nullable: true},
 		{Name: "pull_count", Type: field.TypeInt64, Default: 0},
 		{Name: "last_pulled_at", Type: field.TypeTime, Nullable: true},

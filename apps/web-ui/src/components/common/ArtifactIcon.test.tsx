@@ -71,7 +71,7 @@ describe('ArtifactIcon helpers', () => {
       }),
     ).toBe('helm pull oci://charts/nginx --version 1.4.0');
 
-    // Non-semver Helm tag degrades safely to oras pull
+    // Non-semver or `v`-prefixed Helm tags degrade safely to oras pull
     expect(
       formatPullCommand({
         repo: 'charts/nginx',
@@ -80,6 +80,15 @@ describe('ArtifactIcon helpers', () => {
         registryHost: 'localhost:5001',
       }),
     ).toBe('oras pull localhost:5001/charts/nginx:canary');
+
+    expect(
+      formatPullCommand({
+        repo: 'charts/nginx',
+        tag: 'v1.4.0',
+        kind: 'helm',
+        registryHost: 'localhost:5001',
+      }),
+    ).toBe('oras pull localhost:5001/charts/nginx:v1.4.0');
 
     for (const kind of ['signature', 'attestation', 'sbom', 'wasm', 'artifact'] as const) {
       expect(

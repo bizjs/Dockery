@@ -81,8 +81,11 @@ export function formatPullCommand(opts: {
   const qualifiedRepo = formatQualifiedRepo(opts.repo, opts.registryHost);
 
   if (kind === 'helm') {
-    const cleanVersion = opts.tag.startsWith('v') ? opts.tag.slice(1) : opts.tag;
-    if (semverValid(opts.tag) || semverValid(cleanVersion)) {
+    // Standard `helm push` OCI chart tags are canonical SemVer without a
+    // leading `v` (and without `+` build metadata). Non-standard tags such as
+    // `v1.2.0` or `canary` safely fall back to `oras pull` so the copied
+    // command always resolves the exact OCI tag.
+    if (!opts.tag.startsWith('v') && !opts.tag.startsWith('V') && semverValid(opts.tag)) {
       return `helm pull oci://${qualifiedRepo} --version ${opts.tag}`;
     }
     return `oras pull ${qualifiedRepo}:${opts.tag}`;

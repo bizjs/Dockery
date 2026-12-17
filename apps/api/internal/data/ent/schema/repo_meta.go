@@ -50,9 +50,10 @@ func (RepoMeta) Fields() []ent.Field {
 		field.JSON("platforms", []PlatformInfo{}).Optional(),
 		// Normalized 7-way artifact kind (image, helm, signature, attestation,
 		// sbom, wasm, artifact) and raw observed mediaType from the
-		// representative tag's manifest. Defaults to "image" so pre-existing
-		// cache rows render cleanly until refreshed.
-		field.String("artifact_kind").Default("image"),
+		// representative tag's manifest. Empty `artifact_kind` on pre-migration
+		// rows is normalized to "image" on read and signals ListStale to
+		// backfill the real artifact classification on first boot after upgrade.
+		field.String("artifact_kind").Default(""),
 		field.String("artifact_type").Optional(),
 		// Pull counters — maintained from `pull` webhook events so
 		// future dashboards can show activity without a separate table.

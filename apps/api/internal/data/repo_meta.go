@@ -121,12 +121,17 @@ func (r *repoMetaRepo) AllRepos(ctx context.Context) ([]string, error) {
 		Strings(ctx)
 }
 
-// ListStale returns repo names whose refreshed_at < before. Filter
-// happens in SQL (refreshed_at is indexed — see schema/repo_meta.go)
-// so we don't load every row into memory for a "is this old" check.
+// ListStale returns repo names whose refreshed_at < before OR whose
+// artifact_kind is still empty (legacy rows migrated from an older DB
+// before artifact classification existed, backfilled once on first boot).
+// Filter happens in SQL (refreshed_at and artifact_kind are indexed —
+// see schema/repo_meta.go) so we don't load every row into memory.
 func (r *repoMetaRepo) ListStale(ctx context.Context, before time.Time) ([]string, error) {
 	return r.data.DB().RepoMeta.Query().
-		Where(repometa.RefreshedAtLT(before)).
+		Where(repometa.Or(
+			repometa.RefreshedAtLT(before),
+			repometa.ArtifactKindEQ(""),
+		)).
 		Select(repometa.FieldRepo).
 		Strings(ctx)
 }
@@ -140,7 +145,15 @@ func (r *repoMetaRepo) QueryPage(ctx context.Context, f biz.OverviewFilter) (*bi
 		base = base.Where(repometa.RepoContainsFold(f.Query))
 	}
 	if len(f.ArtifactKinds) > 0 {
-		base = base.Where(repometa.ArtifactKindIn(f.ArtifactKinds...))
+		kinds := f.ArtifactKinds
+		for _, k := range kinds {
+			if k == "image" {
+				// Pre-backfill legacy rows have artifact_kind == "" and render as "image".
+				kinds = append(append([]string(nil), kinds...), "")
+				break
+			}
+		}
+		base = base.Where(repometa.ArtifactKindIn(kinds...))
 	}
 	// Count is cheap over the indexed WHERE; do it before adding the
 	// sort / limit so it reflects the filtered universe, not the page.

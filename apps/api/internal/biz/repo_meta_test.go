@@ -78,8 +78,8 @@ func TestPickRepresentativeTag(t *testing.T) {
 		{"prefers latest over semver", []string{"v2.0.0", "latest", "v1.0.0"}, "latest"},
 		{"highest semver", []string{"0.1.9", "0.1.10", "0.1.2"}, "0.1.10"},
 		{
-			"skips cosign accessory tags when primary tag exists",
-			[]string{"main", "sha256-deadbeef.sig", "sha256-deadbeef.att", "sha256-deadbeef.sbom"},
+			"skips cosign and non-sha256 accessory tags when primary tag exists",
+			[]string{"main", "main.sbom", "main.sig", "sha256-deadbeef.sig", "sha256-deadbeef.att"},
 			"main",
 		},
 		{
@@ -127,12 +127,8 @@ func TestRefreshOnePopulatesHelmArtifactAndAnnotationCreated(t *testing.T) {
 				},
 			})
 		case "/v2/charts/nginx/blobs/sha256:cfg":
-			// Helm Chart.yaml JSON has no `created`/`os`/`architecture`.
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"name":       "nginx",
-				"version":    "1.2.0",
-				"appVersion": "1.27.0",
-			})
+			t.Errorf("unexpected ConfigBlob fetch for non-image Helm chart")
+			w.WriteHeader(http.StatusNotFound)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
