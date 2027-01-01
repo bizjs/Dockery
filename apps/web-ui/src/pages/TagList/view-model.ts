@@ -52,7 +52,7 @@ interface ViewState {
   registryHost: string;
   tagList: ImageInfo[];
   loading: boolean;
-  error: 'tags.error.load' | 'tags.error.remove' | null;
+  error: 'tags.error.load' | null;
   sortField: SortField | null;
   sortDirection: SortDirection;
   selectedTag: ImageInfo | null;
@@ -194,7 +194,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         tagToDelete: null,
       });
     } catch (err) {
-      Object.assign(this.data, { error: 'tags.error.remove', deleting: false });
+      this.data.deleting = false;
       throw err;
     }
   }

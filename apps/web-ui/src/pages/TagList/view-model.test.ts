@@ -26,6 +26,29 @@ describe('TagListViewModel shared-digest deletion', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['cancel', 'retry'])('keeps the list visible after a failed delete and %s', async (action) => {
+    const latest = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const other = { ...latest, tag: 'other', digest: distinctDigest };
+    vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [latest, other] });
+    vi.mocked(registryService.deleteImageTag)
+      .mockRejectedValueOnce(new Error('delete failed'))
+      .mockResolvedValue();
+
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    vm.openDeleteDialog(latest);
+    await expect(vm.deleteTag()).rejects.toThrow('delete failed');
+    expect(vm.state.error).toBeNull();
+    expect(vm.state.deleting).toBe(false);
+    expect(vm.state.tagList).toHaveLength(2);
+
+    if (action === 'cancel') vm.closeDeleteDialog();
+    else await vm.deleteTag();
+    expect(vm.state.deleteDialogOpen).toBe(false);
+    expect(vm.state.error).toBeNull();
+    expect(vm.state.tagList).toHaveLength(action === 'cancel' ? 2 : 1);
+  });
+
   it('removes sibling tags sharing the same digest on single-tag delete and clamps page', async () => {
     vi.mocked(registryService.getTagDetails).mockResolvedValue({
       registryHost: 'registry.example.com',
