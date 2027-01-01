@@ -62,3 +62,28 @@ it('keeps loading until the latest request settles and shows its error', async (
   expect(vm.state.error).toBe('audit.loadError');
   expect(vm.state.loading).toBe(false);
 });
+
+it('removes old rows and expanded details when a new filter fails and allows retry', async () => {
+  const pending = pendingList();
+  const entry = { id: 1, ts: 1, actor: 'alice', action: 'auth.login.success', success: true };
+  vi.mocked(auditService.list)
+    .mockResolvedValueOnce({ items: [entry], total: 1 })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ items: [{ ...entry, actor: 'bob' }], total: 1 });
+  const vm = new TestAuditViewModel();
+  await vm.reload();
+  vm.toggleExpand(entry.id);
+  vm.setField('actor', 'bob');
+  const request = vm.applyFilters();
+  expect(vm.state.items).toEqual([]);
+  pending.reject(new Error('offline'));
+  await request;
+  expect(vm.state.error).toBe('audit.loadError');
+  expect(vm.state.items).toEqual([]);
+  expect(vm.state.total).toBe(0);
+  expect(vm.state.expanded.size).toBe(0);
+  await vm.reload();
+  expect(auditService.list).toHaveBeenLastCalledWith(expect.objectContaining({ actor: 'bob' }));
+  expect(vm.state.items[0].actor).toBe('bob');
+  expect(vm.state.error).toBeNull();
+});

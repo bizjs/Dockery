@@ -27,6 +27,8 @@ interface State {
   expanded: Set<number>;
 }
 
+const emptyResults = () => ({ items: [], total: 0, expanded: new Set<number>() });
+
 const blankForm = (): FormState => ({ actor: '', action: '', since: '', until: '' });
 
 /** Convert a datetime-local string (in the user's timezone) to unix seconds.
@@ -48,9 +50,7 @@ export class AuditViewModel extends ViewModelBase<State> {
       offset: 0,
       loading: true,
       error: null,
-      items: [],
-      total: 0,
-      expanded: new Set(),
+      ...emptyResults(),
     };
   }
 
@@ -67,6 +67,7 @@ export class AuditViewModel extends ViewModelBase<State> {
   /** Apply current form + reset to first page. */
   async applyFilters(): Promise<void> {
     Object.assign(this.data, {
+      ...emptyResults(),
       applied: { ...this.data.form },
       offset: 0,
     });
@@ -75,6 +76,7 @@ export class AuditViewModel extends ViewModelBase<State> {
 
   async clearFilters(): Promise<void> {
     Object.assign(this.data, {
+      ...emptyResults(),
       form: blankForm(),
       applied: blankForm(),
       offset: 0,
@@ -137,6 +139,7 @@ export class AuditViewModel extends ViewModelBase<State> {
       if (seq !== this.requestSeq) return;
       Object.assign(this.data, {
         loading: false,
+        ...emptyResults(),
         error: 'audit.loadError',
       });
     }
