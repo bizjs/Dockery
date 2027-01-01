@@ -125,8 +125,10 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         selectedTags: [],
         lastSelectedTag: null,
       });
+      return true;
     } catch {
       Object.assign(this.data, { error: 'tags.error.load', loading: false });
+      return false;
     }
   }
 
@@ -176,9 +178,15 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     try {
       this.data.deleting = true;
       const deletedDigest = await deleteImageTag(image, tagToDelete.tag, tagToDelete.digest);
-      const shouldRemove = (t: ImageInfo) =>
-        t.tag === tagToDelete.tag || Boolean(deletedDigest && t.digest === deletedDigest);
-      const remaining = this.data.tagList.filter((t) => !shouldRemove(t));
+      const { tagList, page } = this.data;
+      if (tagList.some(t => t.tag !== tagToDelete.tag && t.digest === deletedDigest)) {
+        this.closeDeleteDialog();
+        this.clearSelection();
+        this.data.deleting = false;
+        if (await this.loadTags()) this.setPage(page);
+        return;
+      }
+      const remaining = tagList.filter(t => t.tag !== tagToDelete.tag);
       const remainingTagSet = new Set(remaining.map((t) => t.tag));
       const maxPage =
         this.data.pageSize > 0
@@ -254,71 +262,51 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     this.data.bulkDeleteDialogOpen = false;
   }
 
-  async bulkDelete(): Promise<{ deleted: number; failed: string[] }> {
-    const { selectedTags, image, tagList } = this.data;
-    if (selectedTags.length === 0) return { deleted: 0, failed: [] };
+  async bulkDelete() {
+    const { selectedTags, image, tagList, page } = this.data;
+    if (!selectedTags.length) return { deleted: 0, failed: [], changed: 0 };
 
     Object.assign(this.data, { bulkDeleting: true, bulkDeleteProgress: 0, bulkDeleteFailed: [] });
-
-    const digestByTag = new Map(tagList.map((t) => [t.tag, t.digest]));
-    if (selectedTags.some(tag => !digestByTag.get(tag))) {
-      this.data.bulkDeleting = false;
+    const digestByTag = new Map(tagList.map(t => [t.tag, t.digest]));
+    const deletedDigests = new Set<string>();
+    try {
+      if (selectedTags.some(tag => !digestByTag.get(tag))) throw new ManifestChangedError();
+      for (const tag of selectedTags) {
+        const digest = digestByTag.get(tag)!;
+        if (!deletedDigests.has(digest)) {
+          try {
+            deletedDigests.add(await deleteImageTag(image, tag, digest));
+          } catch (err) {
+            // Other failures are reconciled below: a later alias may succeed.
+            if (err instanceof ManifestChangedError) throw err;
+          }
+        }
+        this.data.bulkDeleteProgress++;
+      }
+    } catch (err) {
       this.closeBulkDeleteDialog();
       this.clearSelection();
       await this.loadTags();
-      throw new ManifestChangedError();
-    }
-    const deletedDigests = new Set<string>();
-    const failedRequests: string[] = [];
-    const succeeded: string[] = [];
-    for (let i = 0; i < selectedTags.length; i++) {
-      const tag = selectedTags[i];
-      const digest = digestByTag.get(tag);
-      if (digest && deletedDigests.has(digest)) {
-        // Manifest was already deleted via an earlier tag sharing this digest.
-        succeeded.push(tag);
-        this.data.bulkDeleteProgress = i + 1;
-        continue;
-      }
-      try {
-        const deleted = await deleteImageTag(image, tag, digest ?? '');
-        succeeded.push(tag);
-        deletedDigests.add(deleted);
-      } catch (err) {
-        if (err instanceof ManifestChangedError) {
-          this.data.bulkDeleting = false;
-          this.closeBulkDeleteDialog();
-          this.clearSelection();
-          await this.loadTags();
-          throw err;
-        }
-        failedRequests.push(tag);
-      }
-      this.data.bulkDeleteProgress = i + 1;
+      throw err;
+    } finally {
+      this.data.bulkDeleting = false;
     }
 
-    const succeededSet = new Set(succeeded);
-    const remaining = this.data.tagList.filter(
-      (t) => !succeededSet.has(t.tag) && !(t.digest && deletedDigests.has(t.digest)),
-    );
-    // A later alias can remove the manifest even if the first request failed.
-    const remainingTags = new Set(remaining.map(t => t.tag));
-    const failed = failedRequests.filter(tag => remainingTags.has(tag));
-    const maxPage =
-      this.data.pageSize > 0
-        ? Math.max(0, Math.ceil(remaining.length / this.data.pageSize) - 1)
-        : 0;
+    // Reconcile once per batch. A sibling tag can move to another manifest
+    // while the original digest is being deleted. Never preselect its replacement.
+    this.closeBulkDeleteDialog();
+    this.clearSelection();
+    if (!(await this.loadTags())) throw new Error('Cannot verify deletion results');
+    this.setPage(page);
+    const current = new Map(this.data.tagList.map(t => [t.tag, t.digest]));
+    const failed = selectedTags.filter(tag => current.get(tag) === digestByTag.get(tag));
+    const deleted = selectedTags.filter(tag => !current.has(tag)).length;
     Object.assign(this.data, {
-      tagList: remaining,
-      selectedTags: failed, // keep failed ones selected so user can retry
-      lastSelectedTag: null,
-      page: Math.min(this.data.page, maxPage),
-      bulkDeleting: false,
+      selectedTags: failed,
       bulkDeleteDialogOpen: failed.length > 0,
       bulkDeleteFailed: failed,
     });
-
-    return { deleted: selectedTags.length - failed.length, failed };
+    return { deleted, failed, changed: selectedTags.length - deleted - failed.length };
   }
 
   setPage(page: number) {

@@ -53,7 +53,7 @@ describe('TagListViewModel shared-digest deletion', () => {
     const latest = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
     const alias = { ...latest, tag: 'stable' };
     const other = { ...latest, tag: 'other', digest: distinctDigest };
-    vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [latest, alias, other] });
+    vi.mocked(registryService.getTagDetails).mockResolvedValueOnce({ items: [latest, alias, other] }).mockResolvedValueOnce({ items: [other] });
     const remove = vi.mocked(registryService.deleteImageTag)
       .mockRejectedValueOnce(new Error('first alias failed'))
       .mockResolvedValueOnce(sharedDigest);
@@ -67,7 +67,7 @@ describe('TagListViewModel shared-digest deletion', () => {
     vm.openBulkDeleteDialog();
 
     const failed = otherFails ? ['other'] : [];
-    expect(await vm.bulkDelete()).toEqual({ deleted: 2, failed });
+    expect(await vm.bulkDelete()).toEqual({ deleted: 2, failed, changed: 0 });
     expect(vm.state.tagList.map(t => t.tag)).toEqual(['other']);
     expect(vm.state.selectedTags).toEqual(failed);
     expect(vm.state.bulkDeleteFailed).toEqual(failed);
@@ -92,6 +92,9 @@ describe('TagListViewModel shared-digest deletion', () => {
     vm.setPage(2);
 
     const target = vm.state.tagList.find((t) => t.tag === 'v1.0.0')!;
+    vi.mocked(registryService.getTagDetails).mockResolvedValueOnce({
+      items: vm.state.tagList.filter(t => t.tag === 'v2.0.0'),
+    });
     vm.openDeleteDialog(target);
     await vm.deleteTag();
 
@@ -116,9 +119,12 @@ describe('TagListViewModel shared-digest deletion', () => {
     vm.toggleTagSelection('latest');
     vm.toggleTagSelection('v1.0.0');
 
+    vi.mocked(registryService.getTagDetails).mockResolvedValueOnce({
+      items: vm.state.tagList.filter(t => t.tag === 'v2.0.0'),
+    });
     const res = await vm.bulkDelete();
 
-    expect(res).toEqual({ deleted: 2, failed: [] });
+    expect(res).toEqual({ deleted: 2, failed: [], changed: 0 });
     expect(registryService.deleteImageTag).toHaveBeenCalledTimes(1);
     expect(registryService.deleteImageTag).toHaveBeenCalledWith('team/app', 'latest', sharedDigest);
     expect(vm.state.tagList.map((t) => t.tag)).toEqual(['v2.0.0']);
@@ -166,5 +172,39 @@ describe('TagListViewModel shared-digest deletion', () => {
     expect(vm.state.selectedTags).toEqual([]);
     expect(vm.state.bulkDeleteDialogOpen).toBe(false);
     expect(vm.state.bulkDeleting).toBe(false);
+  });
+
+  it('keeps a moved alias visible without counting or retrying it', async () => {
+    const first = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const alias = { ...first, tag: 'stable' };
+    const moved = { ...alias, digest: distinctDigest };
+    vi.mocked(registryService.getTagDetails)
+      .mockResolvedValueOnce({ items: [first, alias] })
+      .mockResolvedValueOnce({ items: [moved] });
+    vi.mocked(registryService.deleteImageTag).mockResolvedValue(sharedDigest);
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    vm.toggleTagSelection('latest');
+    vm.toggleTagSelection('stable');
+    expect(await vm.bulkDelete()).toEqual({ deleted: 1, failed: [], changed: 1 });
+    expect(vm.state.tagList).toEqual([moved]);
+    expect(vm.state.selectedTags).toEqual([]);
+    expect(registryService.deleteImageTag).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a moved sibling after a single delete', async () => {
+    const first = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const alias = { ...first, tag: 'stable' };
+    const moved = { ...alias, digest: distinctDigest };
+    vi.mocked(registryService.getTagDetails)
+      .mockResolvedValueOnce({ items: [first, alias] })
+      .mockResolvedValueOnce({ items: [moved] });
+    vi.mocked(registryService.deleteImageTag).mockResolvedValue(sharedDigest);
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    vm.openDeleteDialog(first);
+    await vm.deleteTag();
+    expect(vm.state.tagList).toEqual([moved]);
+    expect(vm.state.deleteDialogOpen).toBe(false);
   });
 });

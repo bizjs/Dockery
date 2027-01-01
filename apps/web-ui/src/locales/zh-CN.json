@@ -129,6 +129,7 @@
     "bulkFailed_one": "有 {{count}} 个标签删除失败。",
     "bulkFailed_other": "有 {{count}} 个标签删除失败。",
     "bulkRetry": "删除失败的标签仍处于选中状态。关闭此弹窗后可重试。",
+    "bulkChanged": "已删除 {{deleted}} 个，摘要已变化或无法核实 {{changed}} 个，失败 {{failed}} 个。请核对变化的标签后重新选择。",
     "bulkResult": "标签删除请求：{{deleted}} 个成功，{{failed}} 个失败。",
     "manifestDeleted": "已删除镜像清单。",
     "deleted_one": "已删除 {{count}} 个标签。",

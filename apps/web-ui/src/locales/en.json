@@ -129,6 +129,7 @@
     "bulkFailed_one": "{{count}} tag could not be deleted.",
     "bulkFailed_other": "{{count}} tags could not be deleted.",
     "bulkRetry": "The failed tags are still selected. Close this dialog and retry.",
+    "bulkChanged": "Deleted: {{deleted}}. Changed or unverified: {{changed}}. Failed: {{failed}}. Review changed tags before selecting them again.",
     "bulkResult": "Tag deletion requests: {{deleted}} succeeded, {{failed}} failed.",
     "manifestDeleted": "Image manifest deleted.",
     "deleted_one": "Deleted {{count}} tag.",

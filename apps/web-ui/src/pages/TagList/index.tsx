@@ -424,7 +424,11 @@ export default function TagList() {
                     toast.error(i18n.t(err instanceof ManifestChangedError ? 'tags.digestChanged' : 'tags.error.remove'));
                     return;
                   }
-                  const { deleted, failed } = result;
+                  const { deleted, failed, changed } = result;
+                  if (changed) {
+                    toast.warning(i18n.t('tags.bulkChanged', { deleted, changed, failed: failed.length }));
+                    return;
+                  }
                   if (failed.length === 0) {
                     toast.success(i18n.t('tags.deleted', { count: deleted }));
                   } else {
