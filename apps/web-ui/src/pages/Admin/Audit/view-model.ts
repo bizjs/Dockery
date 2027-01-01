@@ -27,6 +27,8 @@ interface State {
   expanded: Set<number>;
 }
 
+const emptyResults = () => ({ items: [], total: 0, expanded: new Set<number>() });
+
 const blankForm = (): FormState => ({ actor: '', action: '', since: '', until: '' });
 
 /** Convert a datetime-local string (in the user's timezone) to unix seconds.
@@ -38,6 +40,8 @@ function dtToUnix(dt: string): number {
 }
 
 export class AuditViewModel extends ViewModelBase<State> {
+  private requestSeq = 0;
+
   protected $data(): State {
     return {
       form: blankForm(),
@@ -46,9 +50,7 @@ export class AuditViewModel extends ViewModelBase<State> {
       offset: 0,
       loading: true,
       error: null,
-      items: [],
-      total: 0,
-      expanded: new Set(),
+      ...emptyResults(),
     };
   }
 
@@ -65,6 +67,7 @@ export class AuditViewModel extends ViewModelBase<State> {
   /** Apply current form + reset to first page. */
   async applyFilters(): Promise<void> {
     Object.assign(this.data, {
+      ...emptyResults(),
       applied: { ...this.data.form },
       offset: 0,
     });
@@ -73,6 +76,7 @@ export class AuditViewModel extends ViewModelBase<State> {
 
   async clearFilters(): Promise<void> {
     Object.assign(this.data, {
+      ...emptyResults(),
       form: blankForm(),
       applied: blankForm(),
       offset: 0,
@@ -113,6 +117,7 @@ export class AuditViewModel extends ViewModelBase<State> {
   // --- Fetch -----------------------------------------------------------
 
   async reload(): Promise<void> {
+    const seq = ++this.requestSeq;
     Object.assign(this.data, { loading: true, error: null });
     try {
       const { items, total } = await auditService.list({
@@ -123,6 +128,7 @@ export class AuditViewModel extends ViewModelBase<State> {
         limit: this.data.limit,
         offset: this.data.offset,
       });
+      if (seq !== this.requestSeq) return;
       Object.assign(this.data, {
         items,
         total,
@@ -130,8 +136,10 @@ export class AuditViewModel extends ViewModelBase<State> {
         expanded: new Set(), // collapse on page change — detail rarely matters after filter swap
       });
     } catch {
+      if (seq !== this.requestSeq) return;
       Object.assign(this.data, {
         loading: false,
+        ...emptyResults(),
         error: 'audit.loadError',
       });
     }

@@ -945,6 +945,14 @@ func (s *RegistryService) DeleteManifest(ctx *echo.Context) error {
 		digest = d
 	}
 
+	// Legacy callers omit the precondition. Never resolve the tag again
+	// after comparing it: only the confirmed digest may be deleted.
+	if expected, ok := ctx.QueryParams()["expected_digest"]; ok {
+		if len(expected) != 1 || expected[0] != digest {
+			return httpapi.NewError(http.StatusConflict, 40903, "manifest digest changed")
+		}
+	}
+
 	status, body, _, err := s.forward(ctx, http.MethodDelete,
 		fmt.Sprintf("/v2/%s/manifests/%s", name, digest),
 		biz.RegistryAccess{Type: "repository", Name: name, Actions: []string{"delete"}})

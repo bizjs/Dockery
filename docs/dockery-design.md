@@ -290,7 +290,7 @@ CREATE UNIQUE INDEX idx_repo_meta_repo ON repo_meta(repo);
 | `/api/registry/overview` | GET | Session | Catalog 页一次性拿（repo + 代表 tag 的 size/created/平台/制品类型 + `DOCKERY_PUBLIC_URL` 派生的 `registry_host`），读 `repo_meta` 缓存 |
 | `/api/registry/{name}/tags` | GET | Session | UI 代理：列 tag |
 | `/api/registry/{name}/tags/details` | GET | Session | TagList 页聚合：服务端并发拉取每个 tag 的详情、制品类型及 `registryHost` |
-| `/api/registry/{name}/manifests/{ref}` | GET/DELETE | Session | UI 代理：manifest |
+| `/api/registry/{name}/manifests/{ref}` | GET/DELETE | Session | UI 代理：manifest。删除时 UI 传入 `expected_digest`，与当前摘要不符、为空或重复时返回 409（40903），不执行删除。匹配时按摘要删除并返回 `{digest}`。旧客户端可省略该参数。 |
 | `/api/registry/{name}/blobs/{digest}` | GET | Session | UI 代理：config blob |
 | `/api/internal/registry-events` | POST | Bearer（共享密钥） | distribution 回调入口；见 §8.6 |
 | `/api/admin/gc` | POST | Session + admin | 触发垃圾回收 |

@@ -4,7 +4,7 @@
  */
 
 import { ViewModelBase } from 'bizify';
-import { getTagDetails, deleteImageTag, type ImageInfo } from '@/services/registry.service';
+import { getTagDetails, deleteImageTag, ManifestChangedError, type ImageInfo } from '@/services/registry.service';
 import { compareTags } from './sort';
 
 type SortField = 'tag' | 'size' | 'created';
@@ -52,7 +52,7 @@ interface ViewState {
   registryHost: string;
   tagList: ImageInfo[];
   loading: boolean;
-  error: 'tags.error.load' | 'tags.error.remove' | null;
+  error: 'tags.error.load' | null;
   sortField: SortField | null;
   sortDirection: SortDirection;
   selectedTag: ImageInfo | null;
@@ -125,8 +125,10 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         selectedTags: [],
         lastSelectedTag: null,
       });
+      return true;
     } catch {
       Object.assign(this.data, { error: 'tags.error.load', loading: false });
+      return false;
     }
   }
 
@@ -175,11 +177,16 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     if (!tagToDelete) return;
     try {
       this.data.deleting = true;
-      await deleteImageTag(image, tagToDelete.tag);
-      const deletedDigest = tagToDelete.digest;
-      const shouldRemove = (t: ImageInfo) =>
-        t.tag === tagToDelete.tag || Boolean(deletedDigest && t.digest === deletedDigest);
-      const remaining = this.data.tagList.filter((t) => !shouldRemove(t));
+      const deletedDigest = await deleteImageTag(image, tagToDelete.tag, tagToDelete.digest);
+      const { tagList, page } = this.data;
+      if (tagList.some(t => t.tag !== tagToDelete.tag && t.digest === deletedDigest)) {
+        this.closeDeleteDialog();
+        this.clearSelection();
+        this.data.deleting = false;
+        if (await this.loadTags()) this.setPage(page);
+        return;
+      }
+      const remaining = tagList.filter(t => t.tag !== tagToDelete.tag);
       const remainingTagSet = new Set(remaining.map((t) => t.tag));
       const maxPage =
         this.data.pageSize > 0
@@ -194,7 +201,11 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         tagToDelete: null,
       });
     } catch (err) {
-      Object.assign(this.data, { error: 'tags.error.remove', deleting: false });
+      this.data.deleting = false;
+      if (err instanceof ManifestChangedError) {
+        this.closeDeleteDialog();
+        await this.loadTags();
+      }
       throw err;
     }
   }
@@ -251,54 +262,51 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     this.data.bulkDeleteDialogOpen = false;
   }
 
-  async bulkDelete(): Promise<{ deleted: number; failed: string[] }> {
-    const { selectedTags, image, tagList } = this.data;
-    if (selectedTags.length === 0) return { deleted: 0, failed: [] };
+  async bulkDelete() {
+    const { selectedTags, image, tagList, page } = this.data;
+    if (!selectedTags.length) return { deleted: 0, failed: [], changed: 0 };
 
     Object.assign(this.data, { bulkDeleting: true, bulkDeleteProgress: 0, bulkDeleteFailed: [] });
-
-    const digestByTag = new Map(tagList.map((t) => [t.tag, t.digest]));
+    const digestByTag = new Map(tagList.map(t => [t.tag, t.digest]));
     const deletedDigests = new Set<string>();
-    const failed: string[] = [];
-    const succeeded: string[] = [];
-    for (let i = 0; i < selectedTags.length; i++) {
-      const tag = selectedTags[i];
-      const digest = digestByTag.get(tag);
-      if (digest && deletedDigests.has(digest)) {
-        // Manifest was already deleted via an earlier tag sharing this digest.
-        succeeded.push(tag);
-        this.data.bulkDeleteProgress = i + 1;
-        continue;
+    try {
+      if (selectedTags.some(tag => !digestByTag.get(tag))) throw new ManifestChangedError();
+      for (const tag of selectedTags) {
+        const digest = digestByTag.get(tag)!;
+        if (!deletedDigests.has(digest)) {
+          try {
+            deletedDigests.add(await deleteImageTag(image, tag, digest));
+          } catch (err) {
+            // Other failures are reconciled below: a later alias may succeed.
+            if (err instanceof ManifestChangedError) throw err;
+          }
+        }
+        this.data.bulkDeleteProgress++;
       }
-      try {
-        await deleteImageTag(image, tag);
-        succeeded.push(tag);
-        if (digest) deletedDigests.add(digest);
-      } catch {
-        failed.push(tag);
-      }
-      this.data.bulkDeleteProgress = i + 1;
+    } catch (err) {
+      this.closeBulkDeleteDialog();
+      this.clearSelection();
+      await this.loadTags();
+      throw err;
+    } finally {
+      this.data.bulkDeleting = false;
     }
 
-    const succeededSet = new Set(succeeded);
-    const remaining = this.data.tagList.filter(
-      (t) => !succeededSet.has(t.tag) && !(t.digest && deletedDigests.has(t.digest)),
-    );
-    const maxPage =
-      this.data.pageSize > 0
-        ? Math.max(0, Math.ceil(remaining.length / this.data.pageSize) - 1)
-        : 0;
+    // Reconcile once per batch. A sibling tag can move to another manifest
+    // while the original digest is being deleted. Never preselect its replacement.
+    this.closeBulkDeleteDialog();
+    this.clearSelection();
+    if (!(await this.loadTags())) throw new Error('Cannot verify deletion results');
+    this.setPage(page);
+    const current = new Map(this.data.tagList.map(t => [t.tag, t.digest]));
+    const failed = selectedTags.filter(tag => current.get(tag) === digestByTag.get(tag));
+    const deleted = selectedTags.filter(tag => !current.has(tag)).length;
     Object.assign(this.data, {
-      tagList: remaining,
-      selectedTags: failed, // keep failed ones selected so user can retry
-      lastSelectedTag: null,
-      page: Math.min(this.data.page, maxPage),
-      bulkDeleting: false,
+      selectedTags: failed,
       bulkDeleteDialogOpen: failed.length > 0,
       bulkDeleteFailed: failed,
     });
-
-    return { deleted: succeeded.length, failed };
+    return { deleted, failed, changed: selectedTags.length - deleted - failed.length };
   }
 
   setPage(page: number) {

@@ -2,6 +2,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { useViewModel } from 'bizify';
+import { ManifestChangedError, ManifestMissingError } from '@/services/registry.service';
 import { TagListViewModel } from './view-model';
 import { TagTable } from './TagTable';
 import { TagDetailDrawer } from './TagDetailDrawer';
@@ -30,6 +31,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+
+function deletionErrorKey(err: unknown) {
+  if (err instanceof ManifestMissingError) return 'tags.manifestMissing';
+  if (err instanceof ManifestChangedError) return 'tags.digestChanged';
+  return 'tags.error.remove';
+}
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 
@@ -143,7 +150,7 @@ export default function TagList() {
 
       {/* Bulk-selection toolbar */}
       {canDelete && snapshot.selectedTags.length > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">
               <Trans i18nKey="tags.selected" values={{ count: snapshot.selectedTags.length }} />
@@ -249,7 +256,7 @@ export default function TagList() {
           </TagTable>
 
           {/* Pagination */}
-          <div className="flex items-center justify-between gap-4 px-1 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm">
             <div className="text-muted-foreground">
               <Trans
                 i18nKey="common.pagination.range"
@@ -261,7 +268,7 @@ export default function TagList() {
                 components={{ strong: <span className="font-medium text-foreground" /> }}
               />
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground">{t('common.pagination.rowsPerPage')}</span>
                 <Select
@@ -364,8 +371,8 @@ export default function TagList() {
                 try {
                   await vm.deleteTag();
                   toast.success(i18n.t('tags.manifestDeleted'));
-                } catch {
-                  toast.error(i18n.t('tags.error.remove'));
+                } catch (err) {
+                  toast.error(i18n.t(deletionErrorKey(err)));
                 }
               }}
               disabled={snapshot.deleting}
@@ -416,7 +423,18 @@ export default function TagList() {
               <AlertDialogAction
                 onClick={async (e) => {
                   e.preventDefault();
-                  const { deleted, failed } = await vm.bulkDelete();
+                  let result;
+                  try {
+                    result = await vm.bulkDelete();
+                  } catch (err) {
+                    toast.error(i18n.t(deletionErrorKey(err)));
+                    return;
+                  }
+                  const { deleted, failed, changed } = result;
+                  if (changed) {
+                    toast.warning(i18n.t('tags.bulkChanged', { deleted, changed, failed: failed.length }));
+                    return;
+                  }
                   if (failed.length === 0) {
                     toast.success(i18n.t('tags.deleted', { count: deleted }));
                   } else {

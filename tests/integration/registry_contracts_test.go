@@ -199,6 +199,9 @@ func TestRegistryDeletePreservesCacheOnFailureAndRemovesTagAliases(t *testing.T)
 	testkit.Login(t, client, writer.Username, testkit.UserPassword)
 	base := "/api/registry/" + repository + "/manifests/"
 	client.Send(t, http.MethodDelete, "/api/registry/ungranted/app/manifests/latest", nil, nil, 403)
+	for _, expected := range []string{digestTwo, "", digestOne + "&expected_digest=" + digestTwo} {
+		assertBusinessError(t, client.Send(t, http.MethodDelete, base+"latest?expected_digest="+expected, nil, nil, 409), 40903)
+	}
 	client.Send(t, http.MethodDelete, base+"unknown", nil, nil, 404)
 	client.Send(t, http.MethodDelete, base+"missing-digest", nil, nil, 500)
 	mu.Lock()
@@ -215,7 +218,7 @@ func TestRegistryDeletePreservesCacheOnFailureAndRemovesTagAliases(t *testing.T)
 	mu.Lock()
 	failedDelete = false
 	mu.Unlock()
-	deleted := testkit.Data[map[string]string](t, client.Send(t, http.MethodDelete, base+"stable", nil, nil, 200))
+	deleted := testkit.Data[map[string]string](t, client.Send(t, http.MethodDelete, base+"stable?expected_digest="+digestOne, nil, nil, 200))
 	if deleted["digest"] != digestOne {
 		t.Fatalf("tag did not resolve to shared digest: %v", deleted)
 	}

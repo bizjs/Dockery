@@ -124,3 +124,28 @@ for (const outcome of ['conflict', 'offline']) {
     expect(changes).toEqual([{ prevent_tag_overwrite: true, overwrite_exclusions: [], version: 0 }]);
   });
 }
+
+test('catalog and tag controls fit a narrow viewport in each language', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await signIn(page);
+  const repo = process.env.DOCKERY_TEST_REPOSITORY;
+  const checkWidth = async () => {
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  };
+  for (const language of ['en', 'zh-CN', 'ru']) {
+    await page.evaluate(lang => localStorage.setItem('dockery.language', lang), language);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const link = page.getByRole('link', { name: repo, exact: true });
+    await expect(link).toBeVisible();
+    await checkWidth();
+    await link.click();
+    const checkbox = page.locator('tbody').getByRole('checkbox').first();
+    await expect(checkbox).toBeVisible();
+    await checkWidth();
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
+    await checkWidth();
+  }
+});
