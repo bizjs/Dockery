@@ -142,14 +142,14 @@ export default function Catalog() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-2xl font-bold">{t('catalog.title')}</h2>
           <p className="text-sm text-muted-foreground mt-1 min-h-5">
             {!initialLoading && !snapshot.error ? t('catalog.count', { count: snapshot.total }) : '\u00a0'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <Button
             variant="outline"
             size="icon"
@@ -165,7 +165,7 @@ export default function Catalog() {
             onValueChange={(v) => vm.setKindFilter(v as OverviewKindFilter)}
           >
             <SelectTrigger
-              className="w-44 shrink-0"
+              className="flex-1 sm:w-44 sm:flex-none"
               aria-label={t('catalog.filterByType')}
             >
               <SelectValue />
@@ -187,7 +187,7 @@ export default function Catalog() {
               ))}
             </SelectContent>
           </Select>
-          <div className="w-full max-w-md">
+          <div className="w-full sm:max-w-md">
             <SearchBar
               value={snapshot.searchQuery}
               onChange={vm.setSearchQuery}
@@ -343,7 +343,7 @@ export default function Catalog() {
 
       {!snapshot.error && snapshot.total > 0 && (
         <div
-          className={`flex items-center justify-between text-sm transition-opacity ${
+          className={`flex flex-wrap items-center justify-between gap-3 text-sm transition-opacity ${
             refetching ? 'opacity-60 pointer-events-none' : ''
           }`}
         >
@@ -358,7 +358,7 @@ export default function Catalog() {
               components={{ strong: <span className="font-medium text-foreground" /> }}
             />
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground">{t('common.pagination.rowsPerPage')}</span>
               <Select

@@ -144,7 +144,7 @@ export default function TagList() {
 
       {/* Bulk-selection toolbar */}
       {canDelete && snapshot.selectedTags.length > 0 && (
-        <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-4 py-2">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">
               <Trans i18nKey="tags.selected" values={{ count: snapshot.selectedTags.length }} />
@@ -250,7 +250,7 @@ export default function TagList() {
           </TagTable>
 
           {/* Pagination */}
-          <div className="flex items-center justify-between gap-4 px-1 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm">
             <div className="text-muted-foreground">
               <Trans
                 i18nKey="common.pagination.range"
@@ -262,7 +262,7 @@ export default function TagList() {
                 components={{ strong: <span className="font-medium text-foreground" /> }}
               />
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground">{t('common.pagination.rowsPerPage')}</span>
                 <Select
