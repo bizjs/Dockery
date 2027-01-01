@@ -259,7 +259,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
 
     const digestByTag = new Map(tagList.map((t) => [t.tag, t.digest]));
     const deletedDigests = new Set<string>();
-    const failed: string[] = [];
+    const failedRequests: string[] = [];
     const succeeded: string[] = [];
     for (let i = 0; i < selectedTags.length; i++) {
       const tag = selectedTags[i];
@@ -275,7 +275,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         succeeded.push(tag);
         if (digest) deletedDigests.add(digest);
       } catch {
-        failed.push(tag);
+        failedRequests.push(tag);
       }
       this.data.bulkDeleteProgress = i + 1;
     }
@@ -284,6 +284,9 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     const remaining = this.data.tagList.filter(
       (t) => !succeededSet.has(t.tag) && !(t.digest && deletedDigests.has(t.digest)),
     );
+    // A later alias can remove the manifest even if the first request failed.
+    const remainingTags = new Set(remaining.map(t => t.tag));
+    const failed = failedRequests.filter(tag => remainingTags.has(tag));
     const maxPage =
       this.data.pageSize > 0
         ? Math.max(0, Math.ceil(remaining.length / this.data.pageSize) - 1)
@@ -298,7 +301,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
       bulkDeleteFailed: failed,
     });
 
-    return { deleted: succeeded.length, failed };
+    return { deleted: selectedTags.length - failed.length, failed };
   }
 
   setPage(page: number) {

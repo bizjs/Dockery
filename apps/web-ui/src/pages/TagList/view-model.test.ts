@@ -49,6 +49,31 @@ describe('TagListViewModel shared-digest deletion', () => {
     expect(vm.state.tagList).toHaveLength(action === 'cancel' ? 2 : 1);
   });
 
+  it.each([true, false])('reconciles failed aliases after a later success (other failure: %s)', async (otherFails) => {
+    const latest = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const alias = { ...latest, tag: 'stable' };
+    const other = { ...latest, tag: 'other', digest: distinctDigest };
+    vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [latest, alias, other] });
+    const remove = vi.mocked(registryService.deleteImageTag)
+      .mockRejectedValueOnce(new Error('first alias failed'))
+      .mockResolvedValueOnce();
+    if (otherFails) remove.mockRejectedValueOnce(new Error('other failed'));
+
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    vm.toggleTagSelection('latest');
+    vm.toggleTagSelection('stable');
+    if (otherFails) vm.toggleTagSelection('other');
+    vm.openBulkDeleteDialog();
+
+    const failed = otherFails ? ['other'] : [];
+    expect(await vm.bulkDelete()).toEqual({ deleted: 2, failed });
+    expect(vm.state.tagList.map(t => t.tag)).toEqual(['other']);
+    expect(vm.state.selectedTags).toEqual(failed);
+    expect(vm.state.bulkDeleteFailed).toEqual(failed);
+    expect(vm.state.bulkDeleteDialogOpen).toBe(otherFails);
+  });
+
   it('removes sibling tags sharing the same digest on single-tag delete and clamps page', async () => {
     vi.mocked(registryService.getTagDetails).mockResolvedValue({
       registryHost: 'registry.example.com',
