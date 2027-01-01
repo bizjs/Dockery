@@ -17,7 +17,7 @@ export DOCKERY_ADMIN_PASSWORD
 dev:
 	$(COMPOSE_DEV) up --build -d
 	@echo ''
-	@echo 'Dockery dev is up → http://localhost:5001  (login: admin / $(DOCKERY_ADMIN_PASSWORD))'
+	@echo 'Dockery dev is up → http://localhost:5001  (username: admin)'
 	@echo '  logs:  make dev-logs'
 	@echo '  stop:  make dev-down     (keeps data)'
 	@echo '  reset: make dev-reset    (wipes the dev volume)'
