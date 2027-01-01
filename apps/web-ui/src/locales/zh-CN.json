@@ -118,6 +118,7 @@
     "deleteLabel": "删除此标签",
     "deleteTitle": "删除镜像清单？",
     "deleteDescription": "将删除 {{image}}:{{tag}} 指向的清单。",
+    "manifestMissing": "标签或清单已不存在，删除已停止。请查看最新的标签列表。",
     "digestChanged": "摘要已变化或无法核实，删除已停止。请核对当前标签后再试。",
     "deleteWarning": "同一镜像下指向同一清单的其他标签也会被移除。此操作无法撤销。",
     "bulkDelete_one": "删除 {{count}} 个标签",

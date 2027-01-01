@@ -2,7 +2,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { useViewModel } from 'bizify';
-import { ManifestChangedError } from '@/services/registry.service';
+import { ManifestChangedError, ManifestMissingError } from '@/services/registry.service';
 import { TagListViewModel } from './view-model';
 import { TagTable } from './TagTable';
 import { TagDetailDrawer } from './TagDetailDrawer';
@@ -31,6 +31,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+
+function deletionErrorKey(err: unknown) {
+  if (err instanceof ManifestMissingError) return 'tags.manifestMissing';
+  if (err instanceof ManifestChangedError) return 'tags.digestChanged';
+  return 'tags.error.remove';
+}
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200];
 
@@ -366,7 +372,7 @@ export default function TagList() {
                   await vm.deleteTag();
                   toast.success(i18n.t('tags.manifestDeleted'));
                 } catch (err) {
-                  toast.error(i18n.t(err instanceof ManifestChangedError ? 'tags.digestChanged' : 'tags.error.remove'));
+                  toast.error(i18n.t(deletionErrorKey(err)));
                 }
               }}
               disabled={snapshot.deleting}
@@ -421,7 +427,7 @@ export default function TagList() {
                   try {
                     result = await vm.bulkDelete();
                   } catch (err) {
-                    toast.error(i18n.t(err instanceof ManifestChangedError ? 'tags.digestChanged' : 'tags.error.remove'));
+                    toast.error(i18n.t(deletionErrorKey(err)));
                     return;
                   }
                   const { deleted, failed, changed } = result;

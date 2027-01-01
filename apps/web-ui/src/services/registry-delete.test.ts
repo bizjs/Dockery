@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, ApiError } from './api';
-import { deleteImageTag, ManifestChangedError } from './registry.service';
+import { deleteImageTag, ManifestChangedError, ManifestMissingError } from './registry.service';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -22,4 +22,14 @@ it('sends the displayed digest and rejects a stale tag or unexpected response di
   expect(remove).toHaveBeenCalledWith('/api/registry/team%2Fapp/manifests/latest?expected_digest=sha256%3Aabc');
   await expect(run()).rejects.toBeInstanceOf(ManifestChangedError);
   await expect(run()).resolves.toBe('sha256:abc');
+});
+
+it('distinguishes a missing delete target from a permission failure', async () => {
+  const denied = new ApiError(403, 40300, 'forbidden');
+  vi.spyOn(api, 'delete')
+    .mockRejectedValueOnce(new ApiError(404, 50000, 'missing'))
+    .mockRejectedValueOnce(denied);
+  const run = () => deleteImageTag('team/app', 'latest', 'sha256:abc');
+  await expect(run()).rejects.toBeInstanceOf(ManifestMissingError);
+  await expect(run()).rejects.toBe(denied);
 });

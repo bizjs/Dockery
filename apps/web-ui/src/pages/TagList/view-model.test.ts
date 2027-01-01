@@ -207,4 +207,26 @@ describe('TagListViewModel shared-digest deletion', () => {
     expect(vm.state.tagList).toEqual([moved]);
     expect(vm.state.deleteDialogOpen).toBe(false);
   });
+
+  it.each(['single', 'bulk'])('refreshes a missing %s target without retrying it', async mode => {
+    const tag = { imageName: 'team/app', tag: 'gone', digest: sharedDigest, size: 1, layers: 1 };
+    vi.mocked(registryService.getTagDetails)
+      .mockResolvedValueOnce({ items: [tag] })
+      .mockResolvedValueOnce({ items: [] });
+    vi.mocked(registryService.deleteImageTag).mockRejectedValueOnce(new registryService.ManifestMissingError());
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    if (mode === 'single') {
+      vm.openDeleteDialog(tag);
+      await expect(vm.deleteTag()).rejects.toBeInstanceOf(registryService.ManifestMissingError);
+    } else {
+      vm.toggleTagSelection(tag.tag);
+      vm.openBulkDeleteDialog();
+      await expect(vm.bulkDelete()).rejects.toBeInstanceOf(registryService.ManifestMissingError);
+    }
+    expect(vm.state.tagList).toEqual([]);
+    expect(vm.state.selectedTags).toEqual([]);
+    expect(vm.state.deleteDialogOpen || vm.state.bulkDeleteDialogOpen).toBe(false);
+    expect(registryService.deleteImageTag).toHaveBeenCalledTimes(1);
+  });
 });

@@ -118,6 +118,7 @@
     "deleteLabel": "Delete this tag",
     "deleteTitle": "Delete the image manifest?",
     "deleteDescription": "This will delete the manifest referenced by {{image}}:{{tag}}.",
+    "manifestMissing": "The tag or manifest no longer exists. Deletion stopped. Check the current tag list.",
     "digestChanged": "Deletion stopped because a digest changed or could not be verified. Check the current tags before retrying.",
     "deleteWarning": "Any other tags in this image that point to the same manifest will also be removed. This action cannot be undone.",
     "bulkDelete_one": "Delete {{count}} tag",

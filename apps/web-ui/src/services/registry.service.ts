@@ -158,6 +158,7 @@ export async function listImageTags(imageName: string): Promise<ImageInfo[]> {
 }
 
 export class ManifestChangedError extends Error {}
+export class ManifestMissingError extends ManifestChangedError {}
 
 export async function deleteImageTag(repository: string, tag: string, expectedDigest: string): Promise<string> {
   // A partial tag-details response may have no digest. Never send an unconditional delete.
@@ -170,6 +171,7 @@ export async function deleteImageTag(repository: string, tag: string, expectedDi
     if (digest !== expectedDigest) throw new ManifestChangedError();
     return digest;
   } catch (err) {
+    if (err instanceof ApiError && err.status === 404) throw new ManifestMissingError();
     if (err instanceof ApiError && err.code === 40903) throw new ManifestChangedError();
     throw err;
   }
