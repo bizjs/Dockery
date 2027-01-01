@@ -2,6 +2,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
 import { useViewModel } from 'bizify';
+import { ManifestChangedError } from '@/services/registry.service';
 import { TagListViewModel } from './view-model';
 import { TagTable } from './TagTable';
 import { TagDetailDrawer } from './TagDetailDrawer';
@@ -364,8 +365,8 @@ export default function TagList() {
                 try {
                   await vm.deleteTag();
                   toast.success(i18n.t('tags.manifestDeleted'));
-                } catch {
-                  toast.error(i18n.t('tags.error.remove'));
+                } catch (err) {
+                  toast.error(i18n.t(err instanceof ManifestChangedError ? 'tags.digestChanged' : 'tags.error.remove'));
                 }
               }}
               disabled={snapshot.deleting}
@@ -416,7 +417,14 @@ export default function TagList() {
               <AlertDialogAction
                 onClick={async (e) => {
                   e.preventDefault();
-                  const { deleted, failed } = await vm.bulkDelete();
+                  let result;
+                  try {
+                    result = await vm.bulkDelete();
+                  } catch (err) {
+                    toast.error(i18n.t(err instanceof ManifestChangedError ? 'tags.digestChanged' : 'tags.error.remove'));
+                    return;
+                  }
+                  const { deleted, failed } = result;
                   if (failed.length === 0) {
                     toast.success(i18n.t('tags.deleted', { count: deleted }));
                   } else {

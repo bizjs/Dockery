@@ -10,7 +10,7 @@
  * The UI therefore never needs to know about Docker token auth.
  */
 
-import { api } from './api';
+import { api, ApiError } from './api';
 
 export type ArtifactKind =
   | 'image'
@@ -157,9 +157,20 @@ export async function listImageTags(imageName: string): Promise<ImageInfo[]> {
   return resp.items;
 }
 
-/** Delete a tag (server resolves digest and issues DELETE by digest). */
-export async function deleteImageTag(repository: string, tag: string): Promise<void> {
-  await api.delete<null>(
-    `/api/registry/${encodeURIComponent(repository)}/manifests/${encodeURIComponent(tag)}`,
-  );
+export class ManifestChangedError extends Error {}
+
+export async function deleteImageTag(repository: string, tag: string, expectedDigest: string): Promise<string> {
+  // A partial tag-details response may have no digest. Never send an unconditional delete.
+  if (!expectedDigest) throw new ManifestChangedError();
+  const path = `/api/registry/${encodeURIComponent(repository)}/manifests/${encodeURIComponent(tag)}`;
+  try {
+    const { digest } = await api.delete<{ digest: string }>(
+      `${path}?expected_digest=${encodeURIComponent(expectedDigest)}`,
+    );
+    if (digest !== expectedDigest) throw new ManifestChangedError();
+    return digest;
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 40903) throw new ManifestChangedError();
+    throw err;
+  }
 }

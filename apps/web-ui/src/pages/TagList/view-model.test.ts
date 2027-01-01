@@ -32,7 +32,7 @@ describe('TagListViewModel shared-digest deletion', () => {
     vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [latest, other] });
     vi.mocked(registryService.deleteImageTag)
       .mockRejectedValueOnce(new Error('delete failed'))
-      .mockResolvedValue();
+      .mockResolvedValue(sharedDigest);
 
     const vm = new TestableTagListViewModel();
     await vm.setImageName('team/app');
@@ -56,7 +56,7 @@ describe('TagListViewModel shared-digest deletion', () => {
     vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [latest, alias, other] });
     const remove = vi.mocked(registryService.deleteImageTag)
       .mockRejectedValueOnce(new Error('first alias failed'))
-      .mockResolvedValueOnce();
+      .mockResolvedValueOnce(sharedDigest);
     if (otherFails) remove.mockRejectedValueOnce(new Error('other failed'));
 
     const vm = new TestableTagListViewModel();
@@ -83,7 +83,7 @@ describe('TagListViewModel shared-digest deletion', () => {
         { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 100, layers: 1 },
       ],
     });
-    vi.mocked(registryService.deleteImageTag).mockResolvedValue();
+    vi.mocked(registryService.deleteImageTag).mockResolvedValue(sharedDigest);
 
     const vm = new TestableTagListViewModel();
     vm.setPageSize(1);
@@ -96,7 +96,7 @@ describe('TagListViewModel shared-digest deletion', () => {
     await vm.deleteTag();
 
     expect(registryService.deleteImageTag).toHaveBeenCalledTimes(1);
-    expect(registryService.deleteImageTag).toHaveBeenCalledWith('team/app', 'v1.0.0');
+    expect(registryService.deleteImageTag).toHaveBeenCalledWith('team/app', 'v1.0.0', sharedDigest);
     expect(vm.state.tagList.map((t) => t.tag)).toEqual(['v2.0.0']);
     expect(vm.state.page).toBe(0);
   });
@@ -109,7 +109,7 @@ describe('TagListViewModel shared-digest deletion', () => {
         { imageName: 'team/app', tag: 'v2.0.0', digest: distinctDigest, size: 200, layers: 1 },
       ],
     });
-    vi.mocked(registryService.deleteImageTag).mockResolvedValue();
+    vi.mocked(registryService.deleteImageTag).mockResolvedValue(sharedDigest);
 
     const vm = new TestableTagListViewModel();
     await vm.setImageName('team/app');
@@ -120,8 +120,34 @@ describe('TagListViewModel shared-digest deletion', () => {
 
     expect(res).toEqual({ deleted: 2, failed: [] });
     expect(registryService.deleteImageTag).toHaveBeenCalledTimes(1);
-    expect(registryService.deleteImageTag).toHaveBeenCalledWith('team/app', 'latest');
+    expect(registryService.deleteImageTag).toHaveBeenCalledWith('team/app', 'latest', sharedDigest);
     expect(vm.state.tagList.map((t) => t.tag)).toEqual(['v2.0.0']);
     expect(vm.state.selectedTags).toEqual([]);
+  });
+
+  it.each(['single', 'bulk'])('stops a stale %s deletion and reloads before reconfirmation', async (mode) => {
+    const latest = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const other = { ...latest, tag: 'other', digest: distinctDigest };
+    vi.mocked(registryService.getTagDetails)
+      .mockResolvedValueOnce({ items: [latest, other] })
+      .mockResolvedValueOnce({ items: [{ ...latest, digest: distinctDigest }, other] });
+    vi.mocked(registryService.deleteImageTag).mockRejectedValueOnce(new registryService.ManifestChangedError());
+
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    if (mode === 'single') {
+      vm.openDeleteDialog(latest);
+      await expect(vm.deleteTag()).rejects.toBeInstanceOf(registryService.ManifestChangedError);
+    } else {
+      vm.toggleTagSelection('latest');
+      vm.toggleTagSelection('other');
+      vm.openBulkDeleteDialog();
+      await expect(vm.bulkDelete()).rejects.toBeInstanceOf(registryService.ManifestChangedError);
+    }
+    expect(registryService.deleteImageTag).toHaveBeenCalledExactlyOnceWith('team/app', 'latest', sharedDigest);
+    expect(vm.state.deleteDialogOpen).toBe(false);
+    expect(vm.state.bulkDeleteDialogOpen).toBe(false);
+    expect(vm.state.selectedTags).toEqual([]);
+    expect(vm.state.tagList.find(t => t.tag === 'latest')?.digest).toBe(distinctDigest);
   });
 });

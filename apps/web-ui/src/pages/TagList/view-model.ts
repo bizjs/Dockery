@@ -4,7 +4,7 @@
  */
 
 import { ViewModelBase } from 'bizify';
-import { getTagDetails, deleteImageTag, type ImageInfo } from '@/services/registry.service';
+import { getTagDetails, deleteImageTag, ManifestChangedError, type ImageInfo } from '@/services/registry.service';
 import { compareTags } from './sort';
 
 type SortField = 'tag' | 'size' | 'created';
@@ -175,8 +175,7 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     if (!tagToDelete) return;
     try {
       this.data.deleting = true;
-      await deleteImageTag(image, tagToDelete.tag);
-      const deletedDigest = tagToDelete.digest;
+      const deletedDigest = await deleteImageTag(image, tagToDelete.tag, tagToDelete.digest);
       const shouldRemove = (t: ImageInfo) =>
         t.tag === tagToDelete.tag || Boolean(deletedDigest && t.digest === deletedDigest);
       const remaining = this.data.tagList.filter((t) => !shouldRemove(t));
@@ -195,6 +194,10 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
       });
     } catch (err) {
       this.data.deleting = false;
+      if (err instanceof ManifestChangedError) {
+        this.closeDeleteDialog();
+        await this.loadTags();
+      }
       throw err;
     }
   }
@@ -271,10 +274,17 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
         continue;
       }
       try {
-        await deleteImageTag(image, tag);
+        const deleted = await deleteImageTag(image, tag, digest ?? '');
         succeeded.push(tag);
-        if (digest) deletedDigests.add(digest);
-      } catch {
+        deletedDigests.add(deleted);
+      } catch (err) {
+        if (err instanceof ManifestChangedError) {
+          this.data.bulkDeleting = false;
+          this.closeBulkDeleteDialog();
+          this.clearSelection();
+          await this.loadTags();
+          throw err;
+        }
         failedRequests.push(tag);
       }
       this.data.bulkDeleteProgress = i + 1;
