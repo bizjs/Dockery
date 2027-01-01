@@ -261,6 +261,13 @@ export class TagListViewModel extends ViewModelBase<ViewState> {
     Object.assign(this.data, { bulkDeleting: true, bulkDeleteProgress: 0, bulkDeleteFailed: [] });
 
     const digestByTag = new Map(tagList.map((t) => [t.tag, t.digest]));
+    if (selectedTags.some(tag => !digestByTag.get(tag))) {
+      this.data.bulkDeleting = false;
+      this.closeBulkDeleteDialog();
+      this.clearSelection();
+      await this.loadTags();
+      throw new ManifestChangedError();
+    }
     const deletedDigests = new Set<string>();
     const failedRequests: string[] = [];
     const succeeded: string[] = [];

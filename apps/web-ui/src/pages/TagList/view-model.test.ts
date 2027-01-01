@@ -150,4 +150,21 @@ describe('TagListViewModel shared-digest deletion', () => {
     expect(vm.state.selectedTags).toEqual([]);
     expect(vm.state.tagList.find(t => t.tag === 'latest')?.digest).toBe(distinctDigest);
   });
+
+  it('checks every selected digest before issuing the first DELETE', async () => {
+    const first = { imageName: 'team/app', tag: 'latest', digest: sharedDigest, size: 1, layers: 1 };
+    const partial = { ...first, tag: 'partial', digest: '' };
+    vi.mocked(registryService.getTagDetails).mockResolvedValue({ items: [first, partial] });
+    const vm = new TestableTagListViewModel();
+    await vm.setImageName('team/app');
+    vm.toggleTagSelection('latest');
+    vm.toggleTagSelection('partial');
+    vm.openBulkDeleteDialog();
+    await expect(vm.bulkDelete()).rejects.toBeInstanceOf(registryService.ManifestChangedError);
+    expect(registryService.deleteImageTag).not.toHaveBeenCalled();
+    expect(registryService.getTagDetails).toHaveBeenCalledTimes(2);
+    expect(vm.state.selectedTags).toEqual([]);
+    expect(vm.state.bulkDeleteDialogOpen).toBe(false);
+    expect(vm.state.bulkDeleting).toBe(false);
+  });
 });
